@@ -1,0 +1,45 @@
+.logo {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  text-decoration: none;
+  color: var(--color-text);
+}
+
+.image {
+  display: block;
+  height: 38px;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+  object-position: left center;
+  /* The supplied lockup is black artwork on a white plate (JPEG payload, no
+     alpha channel). Multiply blends that plate into the light nav instead of
+     drawing a white card or re-cutting the asset. */
+  mix-blend-mode: multiply;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* Terminal keeps its dark chrome: invert so the lockup reads white on dark,
+   with the plate collapsing onto the terminal background. */
+:global(.theme-dark) .image {
+  mix-blend-mode: normal;
+  filter: invert(1);
+}
+
+.imageCompact {
+  height: 32px;
+}
+
+@media (max-width: 1160px) {
+  .image {
+    height: 36px;
+  }
+}
+
+@media (max-width: 640px) {
+  .image {
+    height: 30px;
+  }
+}

@@ -1,0 +1,59 @@
+.price {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.change {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.up {
+  color: var(--color-success, #16a34a);
+}
+
+.down {
+  color: var(--color-danger, #dc2626);
+}
+
+.flat {
+  opacity: 0.75;
+}
+
+.volume {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  opacity: 0.85;
+}
+
+.meta {
+  display: block;
+  font-size: 0.7rem;
+  line-height: 1.25;
+  opacity: 0.65;
+  white-space: nowrap;
+}
+
+.stale {
+  color: var(--color-warning, #b45309);
+  opacity: 1;
+}
+
+.unavailable {
+  opacity: 0.6;
+  font-style: italic;
+}
+
+/* Secondary columns collapse on narrow screens so 390px never overflows. */
+@media (max-width: 720px) {
+  .secondary {
+    display: none;
+  }
+}
+
+.tradingStatus {
+  color: var(--color-success, #16a34a);
+  font-weight: 600;
+}

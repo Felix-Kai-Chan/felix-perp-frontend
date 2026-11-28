@@ -1,0 +1,95 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  border-radius: 10px;
+  border: 1px solid transparent;
+  font-weight: 600;
+  font-size: var(--text-md);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--transition-fast),
+    border-color var(--transition-fast),
+    color var(--transition-fast),
+    box-shadow var(--transition-fast),
+    transform var(--transition-fast);
+}
+
+.button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+/* Sizes */
+.sm {
+  height: 34px;
+  padding: 0 14px;
+  font-size: var(--text-sm);
+  border-radius: 8px;
+}
+
+.md {
+  height: 44px;
+  padding: 0 22px;
+}
+
+/* Variants — marketing site uses ink as the primary action. */
+.primary {
+  background: var(--color-ink);
+  color: var(--color-page);
+  box-shadow: var(--shadow-sm);
+}
+
+.primary:hover:not(:disabled) {
+  background: var(--color-ink-hover);
+  box-shadow: var(--shadow-md);
+}
+
+.secondary {
+  background: var(--color-surface);
+  border-color: var(--color-border-strong);
+  color: var(--color-text);
+  box-shadow: var(--shadow-sm);
+}
+
+.secondary:hover:not(:disabled) {
+  background: var(--color-surface-muted);
+  border-color: var(--color-text-muted);
+}
+
+.ghost {
+  background: transparent;
+  color: var(--color-text-secondary);
+}
+
+.ghost:hover:not(:disabled) {
+  color: var(--color-text);
+  background: var(--color-surface-muted);
+}
+
+/* The trading terminal keeps its accent-primary chrome untouched. */
+:global(.theme-dark) .primary {
+  background: var(--color-accent);
+  color: #fff;
+  box-shadow: none;
+}
+
+:global(.theme-dark) .primary:hover:not(:disabled) {
+  background: var(--color-accent-hover);
+  box-shadow: none;
+}
+
+:global(.theme-dark) .secondary {
+  box-shadow: none;
+}
+
+:global(.theme-dark) .button {
+  border-radius: var(--radius-md);
+}

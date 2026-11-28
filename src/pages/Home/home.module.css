@@ -1,0 +1,288 @@
+/* ==========================================================================
+   Home page shell — Stage 3.5B.
+   Regions: A Hero (hero.module.css) · B MarketBoard · C Why FELIX ·
+   D Featured market · E Market insights · F Footer (layout/Footer).
+   ========================================================================== */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  background: var(--color-page);
+  min-height: 100%;
+}
+
+/* Full-bleed alternating band for section separation. */
+.band {
+  position: relative;
+  margin-top: var(--space-section);
+  padding: var(--space-section) 0;
+  background:
+    linear-gradient(180deg, var(--color-surface-muted) 0%, var(--color-surface) 100%);
+  border-top: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.sectionInner {
+  max-width: var(--container-max);
+  margin: 0 auto;
+  padding: 0 var(--container-pad);
+}
+
+/* --------------------------------------------------------- section heads */
+
+.sectionHead {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-6);
+  flex-wrap: wrap;
+}
+
+.sectionHeading {
+  max-width: 660px;
+}
+
+.sectionKicker {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.sectionTitle {
+  margin-top: 10px;
+  font-size: clamp(26px, 3.2vw, 40px);
+  line-height: 1.14;
+  letter-spacing: -0.035em;
+  color: var(--color-text-primary);
+}
+
+.sectionSubtitle {
+  margin-top: 12px;
+  font-size: clamp(14px, 1.05vw, 16px);
+  line-height: 1.65;
+  color: var(--color-text-secondary);
+}
+
+.sectionAction {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-text-primary);
+  padding: 8px 12px;
+  border-radius: 8px;
+  transition: background var(--transition-fast);
+}
+
+.sectionAction:hover {
+  background: var(--color-surface-muted);
+}
+
+/* ------------------------------------------------------------ why felix */
+
+.whyGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+  margin-top: clamp(28px, 3.4vw, 48px);
+  border-top: 1px solid var(--color-border);
+}
+
+.whyItem {
+  padding: clamp(18px, 2.2vw, 28px) clamp(16px, 2vw, 26px) clamp(18px, 2.2vw, 28px) 0;
+  border-right: 1px solid var(--color-border);
+}
+
+.whyItem:last-child {
+  border-right: 0;
+  padding-right: 0;
+}
+
+.whyItem:not(:first-child) {
+  padding-left: clamp(16px, 2vw, 26px);
+}
+
+.whyIndex {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--color-accent);
+}
+
+.whyTitle {
+  margin-top: 14px;
+  font-size: var(--text-lg);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--color-text-primary);
+}
+
+.whyDesc {
+  margin-top: 8px;
+  font-size: var(--text-sm);
+  line-height: 1.7;
+  color: var(--color-text-secondary);
+}
+
+/* ------------------------------------------------------------- insights */
+
+.twoGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(16px, 2.2vw, 24px);
+  margin-top: clamp(28px, 3.4vw, 44px);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  padding: clamp(20px, 2.4vw, 30px);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+}
+
+.cardTitle {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.cardCopy {
+  margin-top: 8px;
+  font-size: var(--text-md);
+  line-height: 1.6;
+  color: var(--color-text-secondary);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  margin-top: 18px;
+  border-top: 1px solid var(--color-border);
+}
+
+.listItem {
+  display: flex;
+  gap: 14px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.listItem:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.listNum {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--color-inset);
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.listTitle {
+  display: block;
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.listDesc {
+  display: block;
+  margin-top: 3px;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  color: var(--color-text-muted);
+}
+
+.note {
+  margin-top: 16px;
+  font-size: 11px;
+  color: var(--color-text-muted);
+}
+
+/* ---------------------------------------------------------------- reveal */
+
+.reveal {
+  opacity: 0;
+  transform: translateY(14px);
+  transition: opacity 480ms var(--ease-out), transform 480ms var(--ease-out);
+}
+
+.revealIn {
+  opacity: 1;
+  transform: none;
+}
+
+/* ------------------------------------------------------------ responsive */
+
+@media (max-width: 1024px) {
+  .whyGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .whyItem {
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .whyItem:nth-child(2n) {
+    border-right: 0;
+    padding-right: 0;
+  }
+
+  .whyItem:nth-last-child(-n + 2) {
+    border-bottom: 0;
+  }
+}
+
+@media (max-width: 760px) {
+  .twoGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sectionHead {
+    align-items: flex-start;
+  }
+}
+
+@media (max-width: 560px) {
+  .whyGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .whyItem,
+  .whyItem:not(:first-child) {
+    padding: 18px 0;
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .whyItem:last-child {
+    border-bottom: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}
