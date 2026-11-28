@@ -1,0 +1,493 @@
+<div align="center">
+
+# ⚡ FELIX PerpDEX
+
+**Off-chain matching · on-chain settlement — a perpetuals exchange (BTC-PERP)**
+
+[![Backend](https://img.shields.io/badge/Backend-Go-00ADD8?logo=go&logoColor=white)](#)
+[![Frontend](https://img.shields.io/badge/Frontend-React%2BTS-3178C6?logo=typescript&logoColor=white)](#)
+[![Contracts](https://img.shields.io/badge/Contracts-Solidity-363636?logo=solidity&logoColor=white)](#)
+[![DB](https://img.shields.io/badge/DB-PostgreSQL%20%2B%20Redis%20%2B%20Kafka-4169E1?logo=postgresql&logoColor=white)](#)
+[![Network](https://img.shields.io/badge/Networks-Anvil%20%7C%20Sepolia-orange)](#)
+[![License](https://img.shields.io/badge/License-MIT-green)](#)
+
+[中文版 Chinese →](./README.md)
+
+</div>
+
+---
+
+## 📑 Table of Contents
+
+- [Overview](#-overview)
+- [Architecture](#-architecture)
+- [Feature implementation](#-feature-implementation)
+- [Repository layout](#-repository-layout)
+- [Tech stack](#-tech-stack)
+- [Quickstart](#-quickstart)
+- [Environment variables](#-environment-variables)
+- [API reference](#-api-reference)
+- [Margin & settlement model](#-margin--settlement-model)
+- [Smart contracts](#-smart-contracts)
+- [Trading data flow](#-trading-data-flow)
+- [Bots](#-bots)
+- [Frontend](#-frontend)
+- [Testing](#-testing)
+- [Security & known notes](#-security--known-notes)
+
+---
+
+## 🎯 Overview
+
+**FELIX PerpDEX** is a perpetuals protocol with **CEX-style off-chain order-book matching + on-chain settlement**:
+
+- Users connect a wallet (**MetaMask**) in the frontend and sign orders with **EIP-712**;
+- The backend performs **off-chain matching, the margin ledger, and matching-state persistence**;
+- Fills are batched by the **Settler** and submitted on-chain to the contracts (`FelixDealer` / `DexEngine`) for signature verification, position updates, realized PnL, funding and liquidation/settlement;
+- On-chain events are then fed back into off-chain state by the **Indexer**, keeping the two sides consistent.
+
+> The **only live tradable market is `BTC-PERP`**; all other symbols are read-only ("coming soon").
+
+---
+
+## 🏗️ Architecture
+
+```mermaid
+flowchart LR
+    FE["🖥️ Frontend<br/>React + Vite · :5174"]
+    API["⚙️ Go API<br/>net/http · :8082"]
+    OB["📒 Orderbook<br/>matching + PG store"]
+    MD["📈 Marketdata<br/>Go · :8090"]
+    PY["🐍 Python Feed<br/>:8091"]
+    SET["📦 Settler<br/>batch settle"]
+    ENG["🧠 Engine<br/>indexer/liquidator/funding/price"]
+    CH[("⛓️ Contracts<br/>FelixDealer · DexEngine")]
+    PG[("🐘 PostgreSQL<br/>:5432")]
+    RD[("🧊 Redis<br/>order-book snapshot")]
+    KF[("📨 Kafka<br/>outbox")]
+    BOT["🤖 Bots W/X/Y/Z"]
+
+    BOT --> API
+    FE -->|"/api/* same-origin"| API
+    API --> OB
+    API --> MD
+    MD --> PY
+    API -->|"fills"| SET
+    SET -->|"settle(txs)"| CH
+    CH -->|"events"| ENG
+    ENG --> OB
+    API --- PG
+    OB --- PG
+    OB --- RD
+    API --- KF
+    CH -.->|"mark price"| API
+```
+
+### Component responsibilities
+
+| Component | Lang | Port | Responsibility |
+| :--- | :--- | :---: | :--- |
+| 🖥️ `felix-perp-frontend` | React/TS/Vite | 5174 | Markets, trade terminal, portfolio, insights, bots, download |
+| ⚙️ `felix-perp-api` | Go `net/http` | 8082 | Place/cancel orders, margin/account/ledger/deposits, market-data proxy, bot config |
+| 📒 `felix-perp-orderbook` | Go | — | Order-book matching + PG store (positions/fills/margin ledger/idempotency) |
+| 📈 `felix-perp-marketdata` | Go | 8090 | Aggregation: crypto (Python) + stocks (Alpaca); ticker/candles/status |
+| 🧠 `felix-perp-engine` | Go (+Python) | 8091(Py) | indexer, liquidator, funding_updater, price_service, relayer/bridge, contract bindings, signing, wallet |
+| 📦 `felix-perp-settler` | Go | — | Batches fills and `settle`s on-chain |
+| 💲 `felix-perp-price-service` | Go | — | Mark-price service |
+| ⛓️ `felix-perp-contracts` | Solidity | — | `FelixDealer`/`DexEngine`/`PerpetualVault`/`MarkPriceOracle` |
+| 🤖 `felix-perp-bots` | Go | — | Four wallet bots (W/X/Y/Z) with EIP-712 signing |
+
+**Infrastructure**: PostgreSQL `:5432` (state & ledger) · Redis `:6379` (order-book snapshot `felix:ob:snapshot`) · Kafka (Outbox, topic `felix.perp.outbox`) · Anvil `:8545` (local chain 31337).
+
+---
+
+## 🧩 Feature implementation
+
+### ⚙️ Trading & orders (felix-perp-api + orderbook)
+
+- **Signed orders**: `POST /api/orders` takes EIP-712 signed orders; the backend verifies signatures first (`auth.Verifier`, domain = DEX address + chainId).
+- **Replay protection**: signatures persist to `order_signatures` with a **unique index on `(maker, nonce)`**; an order carries `nonce`, `expiry`, `tif`.
+- **Margin reservation**: on order, `Available → OrderReserved` (`margin_reservations` per order) and a `margin_ledger` row (kind=`RESERVE`).
+- **Matching**: `felix-perp-orderbook` produces fills; in a **single PG transaction** it writes `fills`, applies positions (`positions`), moves `OrderReserved → PositionReserved` proportionally (kind=`FILL_TO_POSITION`), accumulates `realized_pnl`, and writes the Outbox.
+- **Fill idempotency**: `position_fill_applied` marks whether each fill is applied, preventing double accounting.
+- **Cancel**: `DELETE /api/orders` (signature-verified) → `OrderReserved → Available` (kind=`RELEASE_CANCEL`).
+- **Startup recovery / reconcile**: `RecoveryCoordinator` restores state before trading is accepted, reporting `claimed / finalized / rolled_back / uncertain / fill_recovered / cancel_release_pending / cancel_release_done`; `ReconcileFillPosition` scans unapplied fills (auto-skips legacy rows missing maker/taker).
+- **Outbox → Kafka**: `outbox_events` written in-transaction; an optional single-instance publisher delivers to Kafka (`felix.perp.outbox`).
+- **Snapshot recovery**: order-book state rebuilt from Redis snapshot `felix:ob:snapshot` + PG positions.
+
+### 💰 Margin & ledger (felix-perp-api/margin)
+
+- Three buckets `Balance / OrderReserved / PositionReserved`, deriving `Available`.
+- Every transition writes `margin_ledger` (with an **idempotency key**); kinds: `RESERVE`, `FILL_TO_POSITION`, `RELEASE_CANCEL`, `RELEASE_POSITION`, `DEPOSIT`.
+- `realized_pnl` (average-cost, gross) is accumulated by `CreditRealizedPnlTx` on the fill path; idempotency via `position_fill_applied`.
+
+### 📈 Market data (felix-perp-marketdata + python feed)
+
+- Crypto from the Python service (`:8091`), stocks from Alpaca (`iex` free / `sip` paid).
+- Exposed: `/api/markets`, `/api/markets/status`, `/api/markets/{symbol}/ticker`, `/api/markets/{symbol}/candles`.
+- Read-only isolation: the market path **never** touches MarkPriceOracle and does not affect margin/liquidation/funding.
+
+### 📜 On-chain settlement (settler + contracts + engine)
+
+- The Settler batches fills and `settle`s on-chain: verify → update position → average-cost PnL → charge fees → funding → margin/liquidation checks → emit events.
+- The Engine `indexer` listens to `Deposit`/`Liquidated`/`PositionUpdated`/`FeeCharged`/`FundingSettled` and feeds state back.
+
+### 🤖 Bots (felix-perp-bots)
+
+- W/X/Y/Z wallets connect to the same API; read-only `check` / real `run` (requires `BOT_ENABLED=true` + `-yes`).
+- **Remote bot config**: fetch via `GET /api/bots` and apply at runtime (`applyRemoteConfig`).
+
+### 🖥️ Frontend (felix-perp-frontend)
+
+- Shared `WalletProvider` (nav and pages in sync); EIP-712 place/cancel.
+- Portfolio shows: balance/available/reserved, unrealized PnL, **realized PnL (gross)**, positions, open orders, order history, fills, deposits, ledger.
+- Bilingual (zh/en), dark-theme trade terminal.
+
+---
+
+## 🗂️ Repository layout
+
+> This workspace is a **monorepo by convention**, but **each sub-directory is its own independent git repository** (own remote); the root itself is not a git repo.
+
+```text
+felix-perp-core/
+├── dev                       # dual-network dev launcher (start/stop/restart/status/logs/doctor/anvil)
+├── README.md                 # Chinese guide
+├── README.en.md              # English guide (this file)
+├── felix-perp-contracts/     # Solidity protocol + Foundry tests
+├── felix-perp-orderbook/     # Go matching + persistence
+├── felix-perp-api/           # Go HTTP API
+├── felix-perp-engine/        # Go on-chain core + Python market data
+├── felix-perp-marketdata/    # Go market-data aggregator (:8090)
+├── felix-perp-settler/       # Go on-chain settlement submitter
+├── felix-perp-price-service/ # Go price service
+├── felix-perp-bots/          # Go trading bots (W/X/Y/Z)
+└── felix-perp-frontend/      # React/Vite frontend
+```
+
+---
+
+## 🛠️ Tech stack
+
+| Layer | Tech |
+| :--- | :--- |
+| Contracts | Solidity · Foundry (forge/anvil/cast) · EIP-712 · ERC20 · CREATE2 salted deployment |
+| Backend | Go `net/http` · PostgreSQL (pgx) · Redis · Kafka (Outbox) · EIP-712 verify · event indexing |
+| Frontend | React · TypeScript · Vite · React Router · EIP-1193 (MetaMask) · `eth_signTypedData_v4` |
+| Tooling | `./dev` launcher (no Docker, no process-manager framework) |
+
+---
+
+## 🚀 Quickstart
+
+**Prerequisites**: Go, Node.js + npm, Foundry, PostgreSQL, Redis (Kafka optional).
+
+```bash
+# One-shot dev
+./dev start                     # local mode: Anvil 31337 + all services
+./dev start --network sepolia   # Sepolia mode (11155111, no Anvil)
+./dev status                    # per-service ports / health
+./dev logs go-api               # logs (all|python|go-api|vite|anvil|deploy)
+./dev doctor                    # environment self-check
+./dev stop | restart
+./dev anvil start|status|stop
+```
+
+> Bots are **not started by default**; they never auto-sign/auto-trade. Sepolia deploy requires explicit `FELIX_CONFIRM_DEPLOY=yes`.
+
+### Ports
+
+| Port | Service |
+| :---: | :--- |
+| `8082` | Go API (felix-perp-api) |
+| `8090` | Market data (Go) |
+| `8091` | Python market data |
+| `5174` | Vite dev server (frontend) |
+| `8545` | Anvil (local chain 31337) |
+| `5432` | PostgreSQL |
+| `6379` | Redis |
+
+### Run per module
+
+```bash
+# Contracts
+cd felix-perp-contracts && forge install && forge build && forge test
+
+# Go services (per directory)
+cd felix-perp-api        && go run ./cmd/api -config <orderbook config yaml>
+cd felix-perp-marketdata && go run ./cmd/...
+cd felix-perp-bots       && go run ./cmd/bot -config config/.env.bot-w -mode check -probe-rpc -probe-api
+
+# Frontend
+cd felix-perp-frontend && npm install && npm run dev    # dev
+cd felix-perp-frontend && npm run build                # tsc + vite build
+```
+
+---
+
+## ⚙️ Environment variables
+
+> All values are **templates/placeholders**. Copy the relevant `.env.example` and fill real values. **Never commit real secrets.**
+
+<details>
+<summary><b>felix-perp-api</b></summary>
+
+| Var | Description |
+| :--- | :--- |
+| `LISTEN_ADDR` | listen address, default `:8082` |
+| `DATABASE_URL` | PostgreSQL DSN (tests: `FELIX_TEST_DSN`) |
+| `MARKET_DATA_BASE_URL` | Python market-data URL, default `http://127.0.0.1:8091` |
+| `MARKET_DATA_TIMEOUT_SECONDS` | market-data timeout (s), default 5 |
+| `CORS_ALLOWED_ORIGINS` | CORS for `/api/markets*` (only if needed; no wildcard) |
+| `STOCK_DATA_PROVIDER`/`ALPACA_KEY_ID`/`ALPACA_SECRET`/`ALPACA_FEED` | Stocks via Alpaca; blank = unconfigured |
+| `MARK_ORACLE_ADDR` | on-chain Mark Price Oracle (unset → `/api/margin`, `/api/price` return 503) |
+
+</details>
+
+<details>
+<summary><b>felix-perp-contracts</b></summary>
+
+| Var | Description |
+| :--- | :--- |
+| `PRIVATE_KEY` | deployer key (anvil default #0 locally) |
+| `RELAYER` / `KEEPER` | relayer / keeper permission addresses |
+| `IS_LOCAL` | local(true) / testnet-mainnet(false) |
+| `ORACLE_SIGNER` / `MAX_PRICE_AGE` | local oracle signer, max price age |
+| `QUOTE_TOKEN` / `ORACLE` | required real addresses when not local |
+
+</details>
+
+<details>
+<summary><b>felix-perp-frontend</b></summary>
+
+| Var | Description |
+| :--- | :--- |
+| `VITE_FELIX_API_BASE` | blank = same-origin (recommended); set absolute only across hosts |
+| `VITE_PROXY_TARGET` | dev `/api` proxy target, default `http://127.0.0.1:8082` |
+| `VITE_FELIX_DEX_ADDR`/`VITE_FELIX_BASE_TOKEN_ADDR`/`VITE_FELIX_QUOTE_TOKEN_ADDR` | contract addresses for EIP-712 orders (missing disables place/cancel) |
+| `VITE_FELIX_TAKER_ADDR`/`VITE_FELIX_FEE_RATE` | optional: resting taker address, fee rate (1e18 decimal string, default 0) |
+
+</details>
+
+<details>
+<summary><b>Ops / deploy</b></summary>
+
+| Var | Description |
+| :--- | :--- |
+| `FELIX_CONFIRM_DEPLOY=yes` | explicit confirmation for Sepolia deploy |
+| `PRICE_SERVICE_PK` | private key to start the Price Service (unset → service skipped; optional) |
+
+</details>
+
+---
+
+## 🔌 API reference
+
+Base: same-origin `/api` (proxied to `:8082` by Vite in dev). USDT amounts are **1e18 integers**; prices/qtys are **1e8 integers or 1e8 floats** (per endpoint).
+
+| Method | Path | Description |
+| :---: | :--- | :--- |
+| `GET` | `/api/price` | trusted Mark Price (on-chain Oracle only; 503 if unset/stale) |
+| `GET` | `/api/margin` | mark price; per-position margin / unrealized PnL / liq price |
+| `GET` | `/api/depth` | BTC-PERP order-book depth |
+| `GET` | `/api/account?user=0x…` | buckets `balance/available/order_reserved/position_reserved/reserved/realized_pnl` |
+| `GET` | `/api/ledger?user=0x…&limit=` | funds ledger (with `created_at`) |
+| `GET` | `/api/deposits?user=0x…&limit=` | on-chain deposit events (tx_hash/block/amount/time) |
+| `GET` | `/api/orders?user=0x…` | user orders (`status`/`cursor`/`limit` filtering & paging) |
+| `POST` | `/api/orders` | place order (EIP-712 signed) |
+| `GET` | `/api/orders/{id}?user=` | single order |
+| `DELETE` | `/api/orders?id=&maker=&sig=&nonce=&expiry=` | cancel (signature-verified) |
+| `GET` | `/api/fills?user=0x…` | fills |
+| `GET` | `/api/fills/{id}/settlement` | on-chain settlement status of a fill |
+| `GET` | `/api/markets` · `/api/markets/status` | market list / data-source status |
+| `GET` | `/api/markets/{symbol}/ticker` · `/candles` | per-symbol ticker / candles |
+| `GET` | `/api/bots` · `/api/bots/{id}` · `PUT /api/bots/{id}` | bot config read/update |
+
+<details>
+<summary><b>Example: place order <code>POST /api/orders</code></b></summary>
+
+```jsonc
+// request (EIP-712 signed order)
+{
+  "client_order_id": "c-1729…",
+  "symbol": "BTC-PERP",
+  "maker": "0x…",
+  "taker": "0x…",
+  "base_token": "0x…",
+  "quote_token": "0x…",
+  "is_long": true,
+  "price": "5000000000000",   // 1e8
+  "qty": "10",                // 1e8
+  "nonce": "1729380000",
+  "expiry": "1729470000",
+  "fee_rate": "0",
+  "tif": "GTC",
+  "signature": "0x…"
+}
+// response
+{ "order_id": "y-…", "status": "OPEN" }
+```
+
+</details>
+
+<details>
+<summary><b>Example: account <code>GET /api/account</code></b></summary>
+
+```jsonc
+{
+  "user": "0x06118bC34fb684F855e206A84d76F26B9d507118",
+  "unit": "USDT_1e18",
+  "balance": "1000000000000000000000",
+  "available": "…",
+  "order_reserved": "…",
+  "position_reserved": "…",
+  "reserved": "…",
+  "realized_pnl": "0"
+}
+```
+
+</details>
+
+> Account/ledger/deposit endpoints are address-scoped; currently **no hard auth** (testnet stage; add auth before mainnet).
+
+---
+
+## 💰 Margin & settlement model
+
+```mermaid
+stateDiagram-v2
+    [*] --> Available: Deposit DEPOSIT
+    Available --> OrderReserved: Place RESERVE
+    OrderReserved --> Available: Cancel RELEASE_CANCEL
+    OrderReserved --> PositionReserved: Fill FILL_TO_POSITION
+    PositionReserved --> Available: Close RELEASE_POSITION
+```
+
+- `Balance` — account equity (deposits/withdrawals; unchanged by fills)
+- `OrderReserved` — frozen for resting orders
+- `PositionReserved` — reserved by open positions
+- `Available = Balance − OrderReserved − PositionReserved`
+- `realized_pnl` — **average-cost gross** `(fill price − avg entry) × closed qty × direction` (excludes fees/funding; on-chain settlement is net-of-fee)
+
+**Ledger transitions (`margin_ledger` kind)**: `RESERVE` · `FILL_TO_POSITION` · `RELEASE_CANCEL` · `RELEASE_POSITION` · `DEPOSIT`.
+
+**Tables (PostgreSQL)**
+
+| Table | Purpose |
+| :--- | :--- |
+| `orders` | order state machine (OPEN/PARTIAL/FILLED/CANCELLED/CLAIMED) |
+| `fills` | fill records |
+| `positions` | user positions (side/qty/avg_price) |
+| `account_margin` | buckets + `realized_pnl` |
+| `margin_reservations` / `position_margin` | order reservation / position reservation |
+| `margin_ledger` | funds ledger (idempotency key) |
+| `position_fill_applied` | fill idempotency marker |
+| `order_signatures` | order signatures + `uniq(maker,nonce)` replay protection |
+| `outbox_events` | Outbox (→ Kafka) |
+| `deposit_progress` / `deposit_events` | deposit scan progress / on-chain deposit audit |
+
+---
+
+## 📜 Smart contracts (`felix-perp-contracts`)
+
+| Contract | Role |
+| :--- | :--- |
+| `FelixDealer.sol` | core: positions / liquidation / funding / settlement (heavy logic delegated to `DexEngine`) |
+| `DexEngine.sol` | external logic library: `settle` / `escapeLiquidate` / `settleFunding`; average-cost PnL, fees, funding |
+| `PerpetualVault.sol` | vault |
+| `MarkPriceOracle.sol` | trusted Mark Price (signed) |
+| `Types.sol` / `MockERC20.sol` / `MockOracle.sol` | data types / test doubles |
+
+**Key params**: `MAINTENANCE_MARGIN 5%` · `TARGET_MARGIN 10%` · `LIQUIDATION_FEE 1%` · `KEEPER_SHARE 0.5%` · `FUNDING_PRECISION 1e18`
+
+- 19 tests (16 targeted + 2 invariant + 1 reentrancy) all pass; 12,800 random calls, 0 revert; see `docs/SECURITY_REVIEW.md`.
+- `forge build` / `forge test` / `forge test --profile ci` / `forge test --gas-report`
+
+---
+
+## 🔄 Trading data flow
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant U as 👤 User(Wallet)
+    participant FE as 🖥️ Frontend
+    participant API as ⚙️ Go API
+    participant OB as 📒 Orderbook
+    participant PG as 🐘 PostgreSQL
+    participant ST as 📦 Settler
+    participant CH as ⛓️ Contracts
+
+    U->>FE: connect + build order
+    U->>FE: eth_signTypedData_v4
+    FE->>API: POST /api/orders (signed)
+    API->>API: verify sig + reserve margin
+    API->>OB: match
+    OB->>PG: write fills + margin_ledger (tx · idempotent)
+    ST->>CH: settle(fills)
+    CH-->>ST: events(PositionUpdated/FeeCharged/FundingSettled)
+    CH-->>API: indexer feeds back state
+    FE->>API: GET /api/account · /api/margin
+    API-->>FE: balances / positions / PnL
+```
+
+---
+
+## 🤖 Bots (`felix-perp-bots`)
+
+Four independent wallet accounts **W / X / Y / Z** connecting to the **same** Go API, on Sepolia (BTC-PERP).
+
+- Signing reuses `felix-perp-engine/pkg/signing`; DTOs/routes align with `felix-perp-api`.
+- Default read-only `-mode check`; real trading requires `BOT_ENABLED=true` and explicit `-yes`.
+- **Remote bot config** (`GET /api/bots`, applied at runtime).
+- Private keys live only in local `.env.bot-*` (gitignored), never committed.
+
+```bash
+go run ./cmd/bot -config config/.env.bot-w -mode check -probe-rpc -probe-api
+MODE=run ./scripts/run-all.sh -yes      # real run (requires confirmation)
+```
+
+---
+
+## 🖥️ Frontend (`felix-perp-frontend`)
+
+| Route | Page |
+| :--- | :--- |
+| `/` | Home |
+| `/markets` · `/stocks` | Markets (crypto / stocks, read-only) |
+| `/trade` | BTC-PERP trade terminal (dark theme) |
+| `/portfolio` | Account assets (balance/margin/PnL/positions/orders/history/fills/deposits/ledger) |
+| `/bots` · `/insights` · `/download` · `/register` | Bots / AI insights / download / register |
+
+- Wallet: EIP-1193 (MetaMask) + one shared `WalletProvider` app-wide.
+- Trading: EIP-712 place/cancel; bilingual (zh/en).
+- `npm run dev` / `npm run build` (`tsc --noEmit && vite build`).
+
+---
+
+## 🧪 Testing
+
+```bash
+cd felix-perp-contracts && forge test          # Solidity
+cd felix-perp-api       && go test ./...        # Go API (some cases need PG; see FELIX_TEST_DSN)
+cd felix-perp-orderbook && go test ./...
+cd felix-perp-bots      && go test ./...
+cd felix-perp-frontend  && npm run build        # type-check + build
+```
+
+---
+
+## 🔐 Security & known notes
+
+- **Never commit real secrets** (private keys / API keys / `.env*`); only commit `.env.example` (placeholders). **Rotate immediately if leaked.**
+- Account/ledger read endpoints are address-scoped with **no hard auth** (testnet stage); add allowlist/signature auth before mainnet.
+- Balance correctness depends on the deposit syncer (`deposit_sync`) being online; unrealized PnL depends on the on-chain Oracle (503 if offline).
+- Off-chain `realized_pnl` is **gross**; on-chain settlement is **net-of-fee**.
+
+---
+
+<div align="center">
+
+**MIT License** · each sub-repo follows its own LICENSE (contracts directory is MIT)
+
+</div>
