@@ -6,6 +6,7 @@ import { useSharedWallet as useWallet } from '../../hooks/walletContext';
 import { CHAIN_ID, DEFAULT_LEVERAGE, loadTradeConfig, ORDER_PRICE_MAX_1E8, ORDER_PRICE_MIN_1E8 } from '../../config/trade';
 import { createOrderMessage, makeCancelTypedData, makeOrderTypedData, newOrderId, orderExpiry, parseFixed8, randomNonce } from '../../services/eip712';
 import { placeOrder, type TimeInForce } from '../../services/tradeApi';
+import { formatFixed8 } from '../../services/units';
 import { useI18n } from '../../i18n';
 import styles from './tradeTerminal.module.css';
 
@@ -156,8 +157,8 @@ export function TradeTerminal() {
           <div className={styles.tradeRows}>
             {fills.data.slice(0, 25).map((f) => (
               <div key={f.fill_id}>
-                <b>{money(Number(f.price) / 1e8)}</b>
-                <span>{money(Number(f.qty) / 1e8, 4)}</span>
+                <b>{formatFixed8(f.price)}</b>
+                <span>{formatFixed8(f.qty, 4)}</span>
                 <time>{new Date(f.created_at).toLocaleTimeString()}</time>
               </div>
             ))}
@@ -292,8 +293,8 @@ export function TradeTerminal() {
               {activeOrders.map((o) => (
                 <div key={o.order_id}>
                   <span className={o.side === 'buy' ? styles.green : styles.red}>{o.side.toUpperCase()}</span>
-                  <span>{money(Number(o.price) / 1e8)}</span>
-                  <span>{money(Number(o.remaining_qty) / 1e8, 4)}</span>
+                  <span>{formatFixed8(o.price)}</span>
+                  <span>{formatFixed8(o.remaining_qty, 4)}</span>
                   <button disabled={busy || cancelState.loading || wallet.status !== 'connected'} onClick={() => void cancel(o.order_id)}>
                     {t('trade.cancelAction')}
                   </button>

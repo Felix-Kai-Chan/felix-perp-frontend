@@ -8,6 +8,7 @@ import {
   TIF_CODE,
   type TradeConfig,
 } from '../config/trade';
+import { parseUnits } from './units';
 import type { TimeInForce } from './tradeApi';
 import type { TypedDataPayload } from '../hooks/useWallet';
 
@@ -71,8 +72,8 @@ export function orderExpiry(): number {
 
 export function parseFixed8(value: string): string {
   if (!/^\d+(\.\d{0,8})?$/.test(value.trim())) throw new Error('请输入最多 8 位小数的正数');
-  const [whole, fraction = ''] = value.trim().split('.');
-  const result = BigInt(whole) * 100_000_000n + BigInt(fraction.padEnd(8, '0') || '0');
+  // 统一走精度工具库：十进制 → 1e8 整数串（纯 BigInt，无浮点误差）。
+  const result = parseUnits(value, 8);
   if (result <= 0n) throw new Error('价格和数量必须大于 0');
   return result.toString();
 }

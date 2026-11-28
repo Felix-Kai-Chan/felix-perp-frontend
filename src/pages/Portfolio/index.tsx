@@ -9,6 +9,7 @@ import { useI18n } from '../../i18n';
 import { useSharedWallet as useWallet } from '../../hooks/walletContext';
 import { useCancelOrder, useFills, useMargin, useOrders } from '../../hooks/useTradeData';
 import { useAccount, useDeposits, useLedger } from '../../hooks/usePortfolio';
+import { formatFixed8 } from '../../services/units';
 import { CHAIN_ID, loadTradeConfig } from '../../config/trade';
 import { makeCancelTypedData, orderExpiry, randomNonce } from '../../services/eip712';
 import styles from './portfolio.module.css';
@@ -214,8 +215,8 @@ export default function PortfolioPage() {
                       <span className={o.side === 'buy' ? styles.green : styles.red}>
                         {o.side.toUpperCase()}
                       </span>
-                      <span>{money(Number(o.price) / 1e8)}</span>
-                      <span>{money(Number(o.remaining_qty) / 1e8, 4)}</span>
+                      <span>{formatFixed8(o.price)}</span>
+                      <span>{formatFixed8(o.remaining_qty, 4)}</span>
                       <button
                         className={styles.cancelBtn}
                         disabled={busy || cancelState.loading || !chainOk}
@@ -255,8 +256,8 @@ export default function PortfolioPage() {
                       <span className={o.side === 'buy' ? styles.green : styles.red}>
                         {o.side.toUpperCase()}
                       </span>
-                      <span>{money(Number(o.price) / 1e8)}</span>
-                      <span>{money(Number(o.filled_qty) / 1e8, 4)}</span>
+                      <span>{formatFixed8(o.price)}</span>
+                      <span>{formatFixed8(o.filled_qty, 4)}</span>
                       <span className={styles.muted}>{o.status}</span>
                       <span className={styles.muted}>{new Date(o.created_at).toLocaleString()}</span>
                     </div>
@@ -280,8 +281,8 @@ export default function PortfolioPage() {
                   </div>
                   {fills.data.map((f) => (
                     <div className={`${styles.row} ${styles.c3}`} key={f.fill_id}>
-                      <span>{money(Number(f.price) / 1e8)}</span>
-                      <span>{money(Number(f.qty) / 1e8, 4)}</span>
+                      <span>{formatFixed8(f.price)}</span>
+                      <span>{formatFixed8(f.qty, 4)}</span>
                       <span className={styles.muted}>{new Date(f.created_at).toLocaleString()}</span>
                     </div>
                   ))}
