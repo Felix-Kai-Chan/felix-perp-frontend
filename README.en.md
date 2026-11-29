@@ -15,7 +15,10 @@
 
 </div>
 
-> **About**: FELIX PerpDEX is a personal, self-built perpetuals trading system for learning and engineering practice, built as "CEX-style off-chain order-book matching + on-chain settlement". It focuses on a matching engine, order lifecycle management, balance reservation with a Ledger funds accounting system, margin and realized PnL, and blockchain-based deposit, settlement and liquidation flows; the backend is a set of independent Go services, together with Solidity contracts, a Python market-data service and a React frontend. The project is still in a **testnet / development stage and is not ready for production-grade exchange use — do not use it with real funds**. All features, architecture and technical descriptions in this document reflect the current actual implementation and do not overstate the system's capabilities.
+> **About · FELIX PerpDEX**
+>
+> This project is a perpetuals trading system independently designed and developed by a single author, using a hybrid "CEX-style off-chaay protection and HMAC authentication to on-chain event Indexer feedback, the entire loop was implemented independently by the author.
+> **Disclaimer**: This is a personal full-stack engineering practice project, currently running on testnet, and has not undergone third-party security audit — do not use it with real funds. All descriptions reflect the current actual implementation.
 
 ---
 
