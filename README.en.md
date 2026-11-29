@@ -15,6 +15,8 @@
 
 </div>
 
+> **About**: FELIX PerpDEX is a personal, self-built perpetuals trading system for learning and engineering practice, built as "CEX-style off-chain order-book matching + on-chain settlement". It focuses on a matching engine, order lifecycle management, balance reservation with a Ledger funds accounting system, margin and realized PnL, and blockchain-based deposit, settlement and liquidation flows; the backend is a set of independent Go services, together with Solidity contracts, a Python market-data service and a React frontend. The project is still in a **testnet / development stage and is not ready for production-grade exchange use — do not use it with real funds**. All features, architecture and technical descriptions in this document reflect the current actual implementation and do not overstate the system's capabilities.
+
 ---
 
 ## 📑 Table of Contents
@@ -120,6 +122,13 @@ flowchart LR
 - Three buckets `Balance / OrderReserved / PositionReserved`, deriving `Available`.
 - Every transition writes `margin_ledger` (with an **idempotency key**); kinds: `RESERVE`, `FILL_TO_POSITION`, `RELEASE_CANCEL`, `RELEASE_POSITION`, `DEPOSIT`.
 - `realized_pnl` (average-cost, gross) is accumulated by `CreditRealizedPnlTx` on the fill path; idempotency via `position_fill_applied`.
+
+### 🔐 Read-API authentication
+
+- **Wallet sign-in (SIWE-style)**: after the wallet connects, if the backend requires auth the frontend does `GET /api/auth/status` → `POST /api/auth/nonce` (one-time nonce) → `personal_sign` a fixed message → `POST /api/auth/login` to obtain a **short-lived HMAC token**.
+- **Token check**: protected read endpoints (`/api/account`, `/api/ledger`, `/api/deposits`, `GET /api/orders`, `GET /api/orders/{id}`, `GET /api/fills`) verify the token and enforce `user == signed-in address`; the frontend auto-attaches `Authorization: Bearer <token>` in `fetchJson`.
+- **Toggle**: enforced when `READ_AUTH_REQUIRED=true` (or `APP_ENV=production`); off by default (no signature prompt in dev/demo). Write endpoints (place/cancel) are already authenticated via EIP-712 and are unaffected.
+- See `/api/auth/*` in the API reference and `AUTH_TOKEN_SECRET` / `AUTH_TOKEN_TTL_SECONDS` under environment variables.
 
 ### 📈 Market data (felix-perp-marketdata + python feed)
 
@@ -279,6 +288,18 @@ cd felix-perp-frontend && npm run build                # tsc + vite build
 
 </details>
 
+<details>
+<summary><b>Authentication / Auth</b></summary>
+
+| Var | Description |
+| :--- | :--- |
+| `READ_AUTH_REQUIRED` | force read-API auth when truthy (`1/true/yes/on`); off by default |
+| `APP_ENV` | `production` implies `READ_AUTH_REQUIRED` |
+| `AUTH_TOKEN_SECRET` | HMAC signing secret for tokens (unset → ephemeral per-process secret; tokens invalid after restart) |
+| `AUTH_TOKEN_TTL_SECONDS` | token TTL in seconds, default 3600 |
+
+</details>
+
 ---
 
 ## 🔌 API reference
@@ -302,6 +323,9 @@ Base: same-origin `/api` (proxied to `:8082` by Vite in dev). USDT amounts are *
 | `GET` | `/api/markets` · `/api/markets/status` | market list / data-source status |
 | `GET` | `/api/markets/{symbol}/ticker` · `/candles` | per-symbol ticker / candles |
 | `GET` | `/api/bots` · `/api/bots/{id}` · `PUT /api/bots/{id}` | bot config read/update |
+| `GET` | `/api/auth/status` | whether read auth is required (`{required}`) |
+| `POST` | `/api/auth/nonce` | fetch a one-time nonce (with `issued_at`, `chain_id`) |
+| `POST` | `/api/auth/login` | exchange a wallet signature for a short-lived token (`{token,address,expires_at}`) |
 
 <details>
 <summary><b>Example: place order <code>POST /api/orders</code></b></summary>
@@ -480,7 +504,7 @@ cd felix-perp-frontend  && npm run build        # type-check + build
 ## 🔐 Security & known notes
 
 - **Never commit real secrets** (private keys / API keys / `.env*`); only commit `.env.example` (placeholders). **Rotate immediately if leaked.**
-- Account/ledger read endpoints are address-scoped with **no hard auth** (testnet stage); add allowlist/signature auth before mainnet.
+- Read-API auth is built in (wallet sign-in + short-lived token; see "Read-API authentication"); it is **off by default** — enable `READ_AUTH_REQUIRED` before mainnet. Not yet covered: `PUT /api/bots/{id}` (write, unauthenticated) and `GET /api/margin` (returns all positions; privacy).
 - Balance correctness depends on the deposit syncer (`deposit_sync`) being online; unrealized PnL depends on the on-chain Oracle (503 if offline).
 - Off-chain `realized_pnl` is **gross**; on-chain settlement is **net-of-fee**.
 

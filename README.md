@@ -15,6 +15,8 @@
 
 </div>
 
+> **项目自述**：FELIX PerpDEX 是一个个人自研的、以学习与工程实践为目的的永续合约（perpetuals）交易系统，采用「链下 CEX 风格订单簿撮合 + 链上结算」。项目重点实现交易撮合引擎、订单生命周期管理、余额冻结与 Ledger 资金账本、保证金与已实现盈亏，以及基于区块链的充值、结算与清算流程；后端由多个独立 Go 服务组成，配合 Solidity 合约、Python 行情服务与 React 前端。本项目目前仍处于测试网 / 开发阶段，**暂不具备上线生产级交易所的条件，请勿用于真实资金**。文档中的功能、架构与技术描述均以当前实际代码为准，不夸大系统能力。
+
 ---
 
 ## 📑 目录
@@ -120,6 +122,13 @@ flowchart LR
 - 三段桶 `Balance / OrderReserved / PositionReserved`，派生 `Available`。
 - 每笔资金迁移写 `margin_ledger`（带**幂等键**）；kind：`RESERVE`、`FILL_TO_POSITION`、`RELEASE_CANCEL`、`RELEASE_POSITION`、`DEPOSIT`。
 - `realized_pnl`（均价法毛额）由成交落库路径 `CreditRealizedPnlTx` 累计，幂等由 `position_fill_applied` 保证。
+
+### 🔐 接口鉴权（读接口）
+
+- **钱包签名登录（SIWE 式）**：钱包连接后，若后端要求鉴权，前端依次 `GET /api/auth/status` → `POST /api/auth/nonce`（一次性 nonce）→ 用 `personal_sign` 对固定消息签名 → `POST /api/auth/login` 换取**短期 HMAC token**。
+- **token 校验**：受保护读接口（`/api/account`、`/api/ledger`、`/api/deposits`、`GET /api/orders`、`GET /api/orders/{id}`、`GET /api/fills`）校验 token 并强制 `user == 登录地址`；前端在 `fetchJson` 自动附带 `Authorization: Bearer <token>`。
+- **开关**：`READ_AUTH_REQUIRED=true`（或 `APP_ENV=production`）时强制；默认关闭（开发/演示不弹签名）。写接口（下单/撤单）本就以 EIP-712 签名鉴权，不受影响。
+- 详见 API 参考的 `/api/auth/*` 与环境变量中的 `AUTH_TOKEN_SECRET` / `AUTH_TOKEN_TTL_SECONDS`。
 
 ### 📈 行情（felix-perp-marketdata + python feed）
 
@@ -279,6 +288,18 @@ cd felix-perp-frontend && npm run build                # tsc + vite build
 
 </details>
 
+<details>
+<summary><b>鉴权 / Auth</b></summary>
+
+| 变量 | 说明 |
+| :--- | :--- |
+| `READ_AUTH_REQUIRED` | 真值（`1/true/yes/on`）时强制只读接口鉴权；默认关闭 |
+| `APP_ENV` | 设为 `production` 等同开启 `READ_AUTH_REQUIRED` |
+| `AUTH_TOKEN_SECRET` | token 的 HMAC 签名密钥（未设则用进程随机密钥，重启后旧 token 失效） |
+| `AUTH_TOKEN_TTL_SECONDS` | token 有效期（秒），默认 3600 |
+
+</details>
+
 ---
 
 ## 🔌 API 参考
@@ -302,6 +323,9 @@ Base：同源 `/api`（开发经 Vite 代理到 `:8082`）。USDT 金额为 **1e
 | `GET` | `/api/markets` · `/api/markets/status` | 行情列表 / 数据源状态 |
 | `GET` | `/api/markets/{symbol}/ticker` · `/candles` | 单标的 ticker / K 线 |
 | `GET` | `/api/bots` · `/api/bots/{id}` · `PUT /api/bots/{id}` | Bot 配置读取/更新 |
+| `GET` | `/api/auth/status` | 读接口是否需要鉴权（`{required}`） |
+| `POST` | `/api/auth/nonce` | 获取一次性 nonce（含 `issued_at`、`chain_id`） |
+| `POST` | `/api/auth/login` | 钱包签名换短期 token（`{token,address,expires_at}`） |
 
 <details>
 <summary><b>示例：下单 <code>POST /api/orders</code></b></summary>
@@ -480,7 +504,7 @@ cd felix-perp-frontend  && npm run build        # 类型检查 + 构建
 ## 🔐 安全与已知事项
 
 - **切勿提交真实密钥**（私钥 / API key / `.env*`）；仅提交 `.env.example`（占位）。**若泄露请立即轮换。**
-- 测试网阶段账读接口**无强鉴权**（按地址读取），生产前需加白名单/签名鉴权。
+- 只读接口鉴权已内置（钱包签名登录 + 短期 token，见「接口鉴权」）；**默认关闭**，主网前应开启 `READ_AUTH_REQUIRED`。仍未覆盖的同类项：`PUT /api/bots/{id}`（写、未鉴权）、`GET /api/margin`（返回全量持仓，属隐私）。
 - 余额正确性依赖充值同步（`deposit_sync`）在线；未实现盈亏依赖链上 Oracle（离线则 503）。
 - 链下 `realized_pnl` 为**毛额**；链上合约结算为**净值**。
 
