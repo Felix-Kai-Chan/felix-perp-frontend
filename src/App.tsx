@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 
 import { AppLayout } from './components/layout/AppLayout';
 import { WalletProvider } from './hooks/walletContext';
+import { useAuthSession } from './hooks/useAuthSession';
 import DownloadPage from './pages/Download';
 import BotsPage from './pages/Bots';
 import BotDetailPage from './pages/Bots/BotDetail';
@@ -14,9 +15,15 @@ import RegisterPage from './pages/Register';
 import StocksPage from './pages/Stocks';
 import TradePage from './pages/Trade';
 
+function AuthGate() {
+  useAuthSession();
+  return null;
+}
+
 export default function App() {
   return (
     <WalletProvider>
+      <AuthGate />
       <Routes>
       <Route element={<AppLayout />}>
         <Route index element={<HomePage />} />

@@ -1,17 +1,24 @@
 import { API_BASE } from '../config/api';
+import { getToken } from './authToken';
 
 /**
  * Minimal JSON client for the FELIX Perp API.
  *
- * Stage 1 ships the client contract only: nothing calls it yet, so no request
- * is made and the backend stays untouched. Later stages (markets, trade,
- * portfolio) reuse this helper instead of hand-rolling fetch calls.
+ * Attaches `Authorization: Bearer <token>` when a login token is present
+ * (see authToken / useAuthSession). Read endpoints are token-gated only when
+ * the backend enables read auth; otherwise the header is simply ignored.
  */
 export async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_BASE}${path}`, {
-    headers: { Accept: 'application/json', ...(init?.headers ?? {}) },
-    ...init,
-  });
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    ...((init?.headers as Record<string, string> | undefined) ?? {}),
+  };
+  const token = getToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const response = await fetch(`${API_BASE}${path}`, { ...init, headers });
 
   if (!response.ok) {
     const body = await response.text().catch(() => '');

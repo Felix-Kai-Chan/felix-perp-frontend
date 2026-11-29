@@ -32,6 +32,7 @@ export interface WalletState {
   hasProvider: boolean;
   connect: () => Promise<void>;
   signTypedData: (payload: TypedDataPayload) => Promise<string>;
+  signMessage: (message: string) => Promise<string>;
 }
 
 function getProvider(): Eip1193Provider | null {
@@ -182,5 +183,22 @@ export function useWallet(): WalletState {
     return signature;
   }, []);
 
-  return { status, address, chainId, error, hasProvider, connect, signTypedData };
+  const signMessage = useCallback(async (message: string): Promise<string> => {
+    const provider = getProvider();
+    if (!provider) {
+      throw new Error('wallet provider not installed');
+    }
+    const signer = addressRef.current;
+    if (!signer) {
+      throw new Error('wallet not connected');
+    }
+    const hexMessage = `0x${Array.from(new TextEncoder().encode(message), (b) => b.toString(16).padStart(2, '0')).join('')}`;
+    const signature = await provider.request({ method: 'personal_sign', params: [hexMessage, signer] });
+    if (typeof signature !== 'string' || !signature) {
+      throw new Error('wallet returned an empty signature');
+    }
+    return signature;
+  }, []);
+
+  return { status, address, chainId, error, hasProvider, connect, signTypedData, signMessage };
 }
