@@ -63,7 +63,7 @@ export default function BotsPage() {
       <PageHeader kicker="FELIX / BOTS" title={t('bots.title')} description={t('bots.subtitle')} />
 
       <section className={styles.notice}>
-        <h3>{t('bots.apiReadyTitle')}</h3>
+        <h3>策略配置中心</h3>
         <p>{t('bots.apiReadyBody')}</p>
         {error && <p style={{ color: '#e5484d' }}>{t('bots.saveFailed')}: {error}</p>}
       </section>
@@ -89,13 +89,13 @@ export default function BotsPage() {
                   <dd>{identity.network} · Chain ID {identity.chainId}</dd>
                 </div>
                 <div className={styles.metaRow}>
-                  <dt>{t('bots.colTrigger')}</dt>
+                  <dt>触发状态</dt>
                   <dd className={cfg?.buy_trigger_enabled || cfg?.sell_trigger_enabled ? undefined : styles.triggerOff}>
                     {triggerSummary(cfg) || t('bots.triggerOff')}
                   </dd>
                 </div>
                 <div className={styles.metaRow}>
-                  <dt>{t('bots.colEnabled')}</dt>
+                  <dt>启用状态</dt>
                   <dd>
                     <button
                       type="button"
@@ -118,7 +118,7 @@ export default function BotsPage() {
               </dl>
               <div className={styles.botActions}>
                 <Link to={`/bots/${bot}`} className={styles.viewDetail}>
-                  {t('bots.editTrigger')} →
+                  配置策略 -&gt;
                 </Link>
               </div>
             </Card>
