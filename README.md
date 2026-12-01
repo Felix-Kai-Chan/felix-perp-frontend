@@ -149,12 +149,12 @@ flowchart LR
 
 - W/X/Y/Z 四钱包，连同一 API；只读 `check` / 真实 `run`（需 `BOT_ENABLED=true` + `-yes`）。
 - 支持**远程 Bot 配置**：`GET /api/bots` → 运行期应用（`applyRemoteConfig`）。
-
-### 🖥️ 前端（felix-perp-frontend）
+- **前端 Bot 账户驾驶舱**（新增 `/bots/account`）：聚合 W/X/Y/Z 四个 Bot 的钱包、balance/available/reserved/已实现盈亏、持仓盈亏；支持以**人类单位**（USDT / BTC）设置价格区间、数量区间、买卖触发阈值，保存时前端自动换算成 1e18 下发到后端，下一轮刷单生效；不改脚本、不重启栈；已挂单/持仓不受影响。
 
 - 共享 `WalletProvider`（导航与页面状态一致）；EIP-712 下单/撤单。
 - 资产页展示：余额/可用/占用、未实现盈亏、**已实现盈亏(毛额)**、持仓、当前委托、历史订单、成交、充值记录、资金流水。
 - 中英双语（`i18n`），交易终端深色主题。
+- **链上批量结算**：多笔成交打包进同一条链上 `settle` tx（合约原生支持数组）；前端 `/api/settlements` 可见同一 `tx_hash` 对应多条 fill；Relayer 单实例 nonce 串行，广播阶段失败置 RETRY 并结束本轮；合约 `fillUsed` + indexer 对账保证幂等、不重复结算、不丢失。
 
 ---
 

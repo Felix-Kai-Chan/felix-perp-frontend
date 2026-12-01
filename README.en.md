@@ -148,12 +148,12 @@ flowchart LR
 
 - W/X/Y/Z wallets connect to the same API; read-only `check` / real `run` (requires `BOT_ENABLED=true` + `-yes`).
 - **Remote bot config**: fetch via `GET /api/bots` and apply at runtime (`applyRemoteConfig`).
-
-### 🖥️ Frontend (felix-perp-frontend)
+- **Frontend Bot Account Cockpit** (new `/bots/account`): aggregates W/X/Y/Z bot wallets, balance/available/reserved margin, realized PnL and position PnL; set price range, qty range and buy/sell trigger thresholds in **human units** (USDT / BTC); frontend converts to 1e18 before sending to backend, effective next round; no script change, no stack restart; existing orders/positions unaffected.  
 
 - Shared `WalletProvider` (nav and pages in sync); EIP-712 place/cancel.
 - Portfolio shows: balance/available/reserved, unrealized PnL, **realized PnL (gross)**, positions, open orders, order history, fills, deposits, ledger.
 - Bilingual (zh/en), dark-theme trade terminal.
+- **On-chain batch settlement**: multiple fills packed into a single `settle` tx (contracts natively support arrays); frontend `/api/settlements` shows one `tx_hash` covering multiple fills; Relayer single-instance nonce serialization, broadcast failure marks RETRY and ends the cycle; contract `fillUsed` + indexer reconciliation guarantee idempotency, no double-settle, no lost fills.  
 
 ---
 
