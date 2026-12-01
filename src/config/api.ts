@@ -25,4 +25,6 @@ export const API_ROUTES = {
   deposits: '/api/deposits',
   /** Read-only market data (Stage 3). */
   markets: '/api/markets',
+  settlements: '/api/settlements',
+  relayer: '/api/relayer',
 } as const;

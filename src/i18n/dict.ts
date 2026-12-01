@@ -34,6 +34,7 @@ export const dict: Record<Lang, MessageTree> = {
       openMenu: '打开菜单',
       closeMenu: '关闭菜单',
       bots: 'Bot 管理',
+      relayer: 'Relayer 监控',
       brandAria: 'FELIX PerpDEX 首页',
     },
     common: {
@@ -543,6 +544,7 @@ export const dict: Record<Lang, MessageTree> = {
       openMenu: 'Open menu',
       closeMenu: 'Close menu',
       bots: 'Bots',
+      relayer: 'Relayer',
       brandAria: 'FELIX PerpDEX home',
     },
     common: {
