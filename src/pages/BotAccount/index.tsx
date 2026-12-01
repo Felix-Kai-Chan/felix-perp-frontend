@@ -29,11 +29,38 @@ function shortAddr(addr: string): string {
   return addr.slice(0, 6) + '…' + addr.slice(-4);
 }
 
-function isPositiveInt(s: string): boolean {
-  return /^\d+$/.test(s.trim()) && BigInt(s.trim()) > 0n;
+/** 把人类可读数字（如 "50000"、"0.01"）转为 1e18 整数字符串。小数最多保留 18 位。 */
+function humanTo1e18(s: string): string {
+  s = s.trim().replace(/,/g, '');
+  if (s === '') return '';
+  const neg = s.startsWith('-');
+  if (neg) s = s.slice(1);
+  const [intPart = '', fracPart = ''] = s.split('.');
+  const cleanInt = intPart.replace(/^0+/, '') || '0';
+  const cleanFrac = (fracPart + '0'.repeat(18)).slice(0, 18);
+  let result = cleanInt + cleanFrac;
+  result = result.replace(/^0+/, '') || '0';
+  return neg ? '-' + result : result;
 }
 
-/** 草稿：全部字段存字符串，开关类型存 boolean，便于编辑表单。 */
+/** 把 1e18 整数字符串格式化为人类可读数字，最多保留 maxDecimals 位小数。 */
+function format1e18ToHuman(s: string | null | undefined, maxDecimals = 8): string {
+  if (s == null || s === '') return '0';
+  let v = String(s);
+  const neg = v.startsWith('-');
+  if (neg) v = v.slice(1);
+  v = v.replace(/^0+/, '') || '0';
+  if (v.length <= 18) {
+    const fracPart = ('0'.repeat(18 - v.length) + v).slice(-18);
+    const trimmed = fracPart.replace(/0+$/, '');
+    return (neg ? '-' : '') + '0' + (trimmed ? '.' + trimmed.slice(0, maxDecimals) : '');
+  }
+  const intPart = v.slice(0, -18);
+  const fracPart = v.slice(-18).replace(/0+$/, '');
+  return (neg ? '-' : '') + intPart + (fracPart ? '.' + fracPart.slice(0, maxDecimals) : '');
+}
+
+/** 草稿：全部字段存人类可读字符串，开关类型存 boolean，便于编辑表单。保存时再换算成 1e18。 */
 interface Draft {
   enabled: boolean
   min_order_price: string; max_order_price: string
@@ -50,28 +77,31 @@ const EMPTY_DRAFT: Draft = {
 };
 
 function draftFromConfig(cfg: BotConfig): Draft {
+  const toHuman = (v: string | null | undefined): string => v ? format1e18ToHuman(v) : '';
   return {
     enabled: !!cfg.enabled,
-    min_order_price: cfg.min_order_price ?? '', max_order_price: cfg.max_order_price ?? '',
-    min_order_qty: cfg.min_order_qty ?? '', max_order_qty: cfg.max_order_qty ?? '',
-    buy_trigger_enabled: !!cfg.buy_trigger_enabled, buy_trigger_price: cfg.buy_trigger_price ?? '', buy_trigger_direction: cfg.buy_trigger_direction || 'BELOW_OR_EQUAL', buy_trigger_order_type: cfg.buy_trigger_order_type || 'MARKET', buy_limit_price: cfg.buy_limit_price ?? '', buy_order_qty: cfg.buy_order_qty ?? '',
-    sell_trigger_enabled: !!cfg.sell_trigger_enabled, sell_trigger_price: cfg.sell_trigger_price ?? '', sell_trigger_direction: cfg.sell_trigger_direction || 'ABOVE_OR_EQUAL', sell_trigger_order_type: cfg.sell_trigger_order_type || 'MARKET', sell_limit_price: cfg.sell_limit_price ?? '', sell_order_qty: cfg.sell_order_qty ?? '',
+    min_order_price: toHuman(cfg.min_order_price), max_order_price: toHuman(cfg.max_order_price),
+    min_order_qty: toHuman(cfg.min_order_qty), max_order_qty: toHuman(cfg.max_order_qty),
+    buy_trigger_enabled: !!cfg.buy_trigger_enabled, buy_trigger_price: toHuman(cfg.buy_trigger_price), buy_trigger_direction: cfg.buy_trigger_direction || 'BELOW_OR_EQUAL', buy_trigger_order_type: cfg.buy_trigger_order_type || 'MARKET', buy_limit_price: toHuman(cfg.buy_limit_price), buy_order_qty: toHuman(cfg.buy_order_qty),
+    sell_trigger_enabled: !!cfg.sell_trigger_enabled, sell_trigger_price: toHuman(cfg.sell_trigger_price), sell_trigger_direction: cfg.sell_trigger_direction || 'ABOVE_OR_EQUAL', sell_trigger_order_type: cfg.sell_trigger_order_type || 'MARKET', sell_limit_price: toHuman(cfg.sell_limit_price), sell_order_qty: toHuman(cfg.sell_order_qty),
   };
 }
 
 /** 前端校验（与后端 BotConfig.Validate 语义对齐，仅做用户侧拦截）。 */
 function validateDraft(d: Draft, t: (k: string) => string): string | null {
+  const as1e18 = (v: string): string => humanTo1e18(v);
   const chk = (v: string, label: string): string | null => {
     if (v.trim() === '') return null;
-    if (!isPositiveInt(v)) return `${label}: ${t('botAccount.mustBePositiveInt')}`;
+    if (!/^\d+(\.\d+)?$/.test(v.trim())) return `${label}: ${t('botAccount.mustBePositiveNum')}`;
+    if (BigInt(as1e18(v)) <= 0n) return `${label}: ${t('botAccount.mustBePositiveNum')}`;
     return null;
   };
   const e = chk(d.min_order_price, t('botAccount.minPrice')); if (e) return e;
   const e2 = chk(d.max_order_price, t('botAccount.maxPrice')); if (e2) return e2;
   const e3 = chk(d.min_order_qty, t('botAccount.minQty')); if (e3) return e3;
   const e4 = chk(d.max_order_qty, t('botAccount.maxQty')); if (e4) return e4;
-  if (d.min_order_price && d.max_order_price && BigInt(d.max_order_price) < BigInt(d.min_order_price)) return t('botAccount.mustBeGe') + '（' + t('botAccount.maxPrice') + '）';
-  if (d.min_order_qty && d.max_order_qty && BigInt(d.max_order_qty) < BigInt(d.min_order_qty)) return t('botAccount.mustBeGe') + '（' + t('botAccount.maxQty') + '）';
+  if (d.min_order_price && d.max_order_price && BigInt(as1e18(d.max_order_price)) < BigInt(as1e18(d.min_order_price))) return t('botAccount.mustBeGe') + '（' + t('botAccount.maxPrice') + '）';
+  if (d.min_order_qty && d.max_order_qty && BigInt(as1e18(d.max_order_qty)) < BigInt(as1e18(d.min_order_qty))) return t('botAccount.mustBeGe') + '（' + t('botAccount.maxQty') + '）';
 
   for (const side of ['buy', 'sell'] as const) {
     const en = side === 'buy' ? d.buy_trigger_enabled : d.sell_trigger_enabled;
@@ -82,11 +112,14 @@ function validateDraft(d: Draft, t: (k: string) => string): string | null {
     const oq = side === 'buy' ? d.buy_order_qty : d.sell_order_qty;
     const sideLabel = side === 'buy' ? t('botAccount.buyTrigger') : t('botAccount.sellTrigger');
     if (!en) continue;
-    if (!isPositiveInt(price)) return `${sideLabel} ${t('botAccount.triggerPrice')}: ${t('botAccount.mustBePositiveInt')}`;
+    if (!/^\d+(\.\d+)?$/.test(price.trim())) return `${sideLabel} ${t('botAccount.triggerPrice')}: ${t('botAccount.mustBePositiveNum')}`;
+    if (BigInt(as1e18(price)) <= 0n) return `${sideLabel} ${t('botAccount.triggerPrice')}: ${t('botAccount.mustBePositiveNum')}`;
     if (dir !== TRIGGER_DIRECTIONS.BELOW_OR_EQUAL && dir !== TRIGGER_DIRECTIONS.ABOVE_OR_EQUAL) return `${sideLabel} ${t('botAccount.direction')}: 无效`;
     if (ot !== TRIGGER_ORDER_TYPES.MARKET && ot !== TRIGGER_ORDER_TYPES.LIMIT) return `${sideLabel} ${t('botAccount.orderType')}: 无效`;
-    if (!isPositiveInt(lp)) return `${sideLabel} ${t('botAccount.limitPrice')}: ${t('botAccount.mustBePositiveInt')}`;
-    if (!isPositiveInt(oq)) return `${sideLabel} ${t('botAccount.orderQty')}: ${t('botAccount.mustBePositiveInt')}`;
+    if (!/^\d+(\.\d+)?$/.test(lp.trim())) return `${sideLabel} ${t('botAccount.limitPrice')}: ${t('botAccount.mustBePositiveNum')}`;
+    if (BigInt(as1e18(lp)) <= 0n) return `${sideLabel} ${t('botAccount.limitPrice')}: ${t('botAccount.mustBePositiveNum')}`;
+    if (!/^\d+(\.\d+)?$/.test(oq.trim())) return `${sideLabel} ${t('botAccount.orderQty')}: ${t('botAccount.mustBePositiveNum')}`;
+    if (BigInt(as1e18(oq)) <= 0n) return `${sideLabel} ${t('botAccount.orderQty')}: ${t('botAccount.mustBePositiveNum')}`;
   }
   return null;
 }
@@ -133,7 +166,6 @@ export default function BotAccountPage() {
     return out;
   }, [margin.data]);
 
-
   const openEditor = (id: BotId, cfg: BotConfig) => {
     setSaveErr('');
     setEditors((s) => ({ ...s, [id]: draftFromConfig(cfg) }));
@@ -159,13 +191,14 @@ export default function BotAccountPage() {
     }
     setSaving(id);
     setSaveErr('');
+    const to1e18 = (v: string): string => v ? humanTo1e18(v) : '';
     const full: BotConfig = {
       bot_id: id,
       enabled: cur.enabled,
-      min_order_price: cur.min_order_price, max_order_price: cur.max_order_price,
-      min_order_qty: cur.min_order_qty, max_order_qty: cur.max_order_qty,
-      buy_trigger_enabled: cur.buy_trigger_enabled, buy_trigger_price: cur.buy_trigger_price, buy_trigger_direction: cur.buy_trigger_direction, buy_trigger_order_type: cur.buy_trigger_order_type, buy_limit_price: cur.buy_limit_price, buy_order_qty: cur.buy_order_qty,
-      sell_trigger_enabled: cur.sell_trigger_enabled, sell_trigger_price: cur.sell_trigger_price, sell_trigger_direction: cur.sell_trigger_direction, sell_trigger_order_type: cur.sell_trigger_order_type, sell_limit_price: cur.sell_limit_price, sell_order_qty: cur.sell_order_qty,
+      min_order_price: to1e18(cur.min_order_price), max_order_price: to1e18(cur.max_order_price),
+      min_order_qty: to1e18(cur.min_order_qty), max_order_qty: to1e18(cur.max_order_qty),
+      buy_trigger_enabled: cur.buy_trigger_enabled, buy_trigger_price: to1e18(cur.buy_trigger_price), buy_trigger_direction: cur.buy_trigger_direction, buy_trigger_order_type: cur.buy_trigger_order_type, buy_limit_price: to1e18(cur.buy_limit_price), buy_order_qty: to1e18(cur.buy_order_qty),
+      sell_trigger_enabled: cur.sell_trigger_enabled, sell_trigger_price: to1e18(cur.sell_trigger_price), sell_trigger_direction: cur.sell_trigger_direction, sell_trigger_order_type: cur.sell_trigger_order_type, sell_limit_price: to1e18(cur.sell_limit_price), sell_order_qty: to1e18(cur.sell_order_qty),
     } as BotConfig;
     try {
       const updated = await updateBotConfig(id, full);
@@ -199,7 +232,10 @@ export default function BotAccountPage() {
 
   const range = (mn: string | null | undefined, mx: string | null | undefined): string => {
     const a = mn ?? ''; const b = mx ?? '';
-    return (a && b ? `${a} ~ ${b}` : (a || b || '—'));
+    if (!a && !b) return '—';
+    if (!a) return format1e18ToHuman(b);
+    if (!b) return format1e18ToHuman(a);
+    return format1e18ToHuman(a) + ' ~ ' + format1e18ToHuman(b);
   };
 
   const triggerSummary = (d: Draft, side: 'buy' | 'sell'): string => {
@@ -223,7 +259,7 @@ export default function BotAccountPage() {
       />
 
       {configError && <p className={styles.err}>读取 bot 配置失败：{configError}</p>}
-      {saveErr && <p className={styles.err}>{t('botAccount.saveErr')}: {saveErr}</p>}
+      {saveErr && <p className={styles.err}>{saveErr}</p>}
 
       <div className={styles.grid}>
         {botRows.map((row) => {
@@ -277,104 +313,106 @@ export default function BotAccountPage() {
               </div>
 
               {/* 编辑面板 */}
-              {isEditing && (<div className={styles.editPanel}>
-                <h3>{t('botAccount.editThresholds')}</h3>
+              {isEditing && (
+                <div className={styles.editPanel}>
+                  <h3>{t('botAccount.editThresholds')}</h3>
 
-                <div className={styles.toggleRow}>
-                  <input type="checkbox" className={styles.toggleInput} checked={draft.enabled} onChange={(e) => setDraftField(id, 'enabled', e.target.checked)} disabled={saving === id} />
-                  <span>{t('botAccount.enableToggle')}</span>
-                </div>
+                  <div className={styles.toggleRow}>
+                    <input type="checkbox" className={styles.toggleInput} checked={draft.enabled} onChange={(e) => setDraftField(id, 'enabled', e.target.checked)} disabled={saving === id} />
+                    <span>{t('botAccount.enableToggle')}</span>
+                  </div>
 
-                <div className={styles.editGrid}>
-                  <div className={styles.editRow}>
-                    <span className={styles.editLabel}>{t('botAccount.minPrice')}</span>
-                    <input className={styles.editInput} value={draft.min_order_price} onChange={(e) => setDraftField(id, 'min_order_price', e.target.value)} disabled={saving === id} /><span className={styles.unit}>(1e18)</span>
+                  <div className={styles.editGrid}>
+                    <div className={styles.editRow}>
+                      <span className={styles.editLabel}>{t('botAccount.minPrice')}</span>
+                      <input className={styles.editInput} value={draft.min_order_price} onChange={(e) => setDraftField(id, 'min_order_price', e.target.value)} disabled={saving === id} /><span className={styles.unit}>(USDT)</span>
+                    </div>
+                    <div className={styles.editRow}>
+                      <span className={styles.editLabel}>{t('botAccount.maxPrice')}</span>
+                      <input className={styles.editInput} value={draft.max_order_price} onChange={(e) => setDraftField(id, 'max_order_price', e.target.value)} disabled={saving === id} /><span className={styles.unit}>(USDT)</span>
+                    </div>
+                    <div className={styles.editRow}>
+                      <span className={styles.editLabel}>{t('botAccount.minQty')}</span>
+                      <input className={styles.editInput} value={draft.min_order_qty} onChange={(e) => setDraftField(id, 'min_order_qty', e.target.value)} disabled={saving === id} /><span className={styles.unit}>(BTC)</span>
+                    </div>
+                    <div className={styles.editRow}>
+                      <span className={styles.editLabel}>{t('botAccount.maxQty')}</span>
+                      <input className={styles.editInput} value={draft.max_order_qty} onChange={(e) => setDraftField(id, 'max_order_qty', e.target.value)} disabled={saving === id} /><span className={styles.unit}>(BTC)</span>
+                    </div>
                   </div>
-                  <div className={styles.editRow}>
-                    <span className={styles.editLabel}>{t('botAccount.maxPrice')}</span>
-                    <input className={styles.editInput} value={draft.max_order_price} onChange={(e) => setDraftField(id, 'max_order_price', e.target.value)} disabled={saving === id} /><span className={styles.unit}>(1e18)</span>
-                  </div>
-                  <div className={styles.editRow}>
-                    <span className={styles.editLabel}>{t('botAccount.minQty')}</span>
-                    <input className={styles.editInput} value={draft.min_order_qty} onChange={(e) => setDraftField(id, 'min_order_qty', e.target.value)} disabled={saving === id} /><span className={styles.unit}>(1e18)</span>
-                  </div>
-                  <div className={styles.editRow}>
-                    <span className={styles.editLabel}>{t('botAccount.maxQty')}</span>
-                    <input className={styles.editInput} value={draft.max_order_qty} onChange={(e) => setDraftField(id, 'max_order_qty', e.target.value)} disabled={saving === id} /><span className={styles.unit}>(1e18)</span>
-                  </div>
-                </div>
 
-                <div className={styles.editGrid}>
-                  <div className={styles.editRow}>
-                    <span className={styles.editLabel}>{t('botAccount.buyTrigger')} <span className={styles.muted}>启用</span></span>
-                    <input type="checkbox" className={styles.toggleInput} checked={draft.buy_trigger_enabled} onChange={(e) => setDraftField(id, 'buy_trigger_enabled', e.target.checked)} disabled={saving === id} />
+                  <div className={styles.editGrid}>
+                    <div className={styles.editRow}>
+                      <span className={styles.editLabel}>{t('botAccount.buyTrigger')} <span className={styles.muted}>启用</span></span>
+                      <input type="checkbox" className={styles.toggleInput} checked={draft.buy_trigger_enabled} onChange={(e) => setDraftField(id, 'buy_trigger_enabled', e.target.checked)} disabled={saving === id} />
+                    </div>
+                    <div className={styles.editRow}>
+                      <span className={styles.editLabel}>{t('botAccount.triggerPrice')}</span>
+                      <input className={styles.editInput} value={draft.buy_trigger_price} onChange={(e) => setDraftField(id, 'buy_trigger_price', e.target.value)} disabled={saving === id || !draft.buy_trigger_enabled} /><span className={styles.unit}>(USDT)</span>
+                    </div>
+                    <div className={styles.editRow}>
+                      <span className={styles.editLabel}>{t('botAccount.direction')}</span>
+                      <select className={styles.editSelect} value={draft.buy_trigger_direction} onChange={(e) => setDraftField(id, 'buy_trigger_direction', e.target.value)} disabled={saving === id || !draft.buy_trigger_enabled}>
+                        <option value="BELOW_OR_EQUAL">{t('botAccount.dirBelow')}</option>
+                        <option value="ABOVE_OR_EQUAL">{t('botAccount.dirAbove')}</option>
+                      </select>
+                    </div>
+                    <div className={styles.editRow}>
+                      <span className={styles.editLabel}>{t('botAccount.orderType')}</span>
+                      <select className={styles.editSelect} value={draft.buy_trigger_order_type} onChange={(e) => setDraftField(id, 'buy_trigger_order_type', e.target.value)} disabled={saving === id || !draft.buy_trigger_enabled}>
+                        <option value="MARKET">{t('botAccount.typeMarket')}</option>
+                        <option value="LIMIT">{t('botAccount.typeLimit')}</option>
+                      </select>
+                    </div>
+                    <div className={styles.editRow}>
+                      <span className={styles.editLabel}>{t('botAccount.limitPrice')}</span>
+                      <input className={styles.editInput} value={draft.buy_limit_price} onChange={(e) => setDraftField(id, 'buy_limit_price', e.target.value)} disabled={saving === id || !draft.buy_trigger_enabled} /><span className={styles.unit}>(USDT)</span>
+                    </div>
+                    <div className={styles.editRow}>
+                      <span className={styles.editLabel}>{t('botAccount.orderQty')}</span>
+                      <input className={styles.editInput} value={draft.buy_order_qty} onChange={(e) => setDraftField(id, 'buy_order_qty', e.target.value)} disabled={saving === id || !draft.buy_trigger_enabled} /><span className={styles.unit}>(BTC)</span>
+                    </div>
                   </div>
-                  <div className={styles.editRow}>
-                    <span className={styles.editLabel}>{t('botAccount.triggerPrice')}</span>
-                    <input className={styles.editInput} value={draft.buy_trigger_price} onChange={(e) => setDraftField(id, 'buy_trigger_price', e.target.value)} disabled={saving === id || !draft.buy_trigger_enabled} /><span className={styles.unit}>(1e18)</span>
-                  </div>
-                  <div className={styles.editRow}>
-                    <span className={styles.editLabel}>{t('botAccount.direction')}</span>
-                    <select className={styles.editSelect} value={draft.buy_trigger_direction} onChange={(e) => setDraftField(id, 'buy_trigger_direction', e.target.value)} disabled={saving === id || !draft.buy_trigger_enabled}>
-                      <option value="BELOW_OR_EQUAL">{t('botAccount.dirBelow')}</option>
-                      <option value="ABOVE_OR_EQUAL">{t('botAccount.dirAbove')}</option>
-                    </select>
-                  </div>
-                  <div className={styles.editRow}>
-                    <span className={styles.editLabel}>{t('botAccount.orderType')}</span>
-                    <select className={styles.editSelect} value={draft.buy_trigger_order_type} onChange={(e) => setDraftField(id, 'buy_trigger_order_type', e.target.value)} disabled={saving === id || !draft.buy_trigger_enabled}>
-                      <option value="MARKET">{t('botAccount.typeMarket')}</option>
-                      <option value="LIMIT">{t('botAccount.typeLimit')}</option>
-                    </select>
-                  </div>
-                  <div className={styles.editRow}>
-                    <span className={styles.editLabel}>{t('botAccount.limitPrice')}</span>
-                    <input className={styles.editInput} value={draft.buy_limit_price} onChange={(e) => setDraftField(id, 'buy_limit_price', e.target.value)} disabled={saving === id || !draft.buy_trigger_enabled} /><span className={styles.unit}>(1e18)</span>
-                  </div>
-                  <div className={styles.editRow}>
-                    <span className={styles.editLabel}>{t('botAccount.orderQty')}</span>
-                    <input className={styles.editInput} value={draft.buy_order_qty} onChange={(e) => setDraftField(id, 'buy_order_qty', e.target.value)} disabled={saving === id || !draft.buy_trigger_enabled} /><span className={styles.unit}>(1e18)</span>
-                  </div>
-                </div>
 
-                <div className={styles.editGrid}>
-                  <div className={styles.editRow}>
-                    <span className={styles.editLabel}>{t('botAccount.sellTrigger')} <span className={styles.muted}>启用</span></span>
-                    <input type="checkbox" className={styles.toggleInput} checked={draft.sell_trigger_enabled} onChange={(e) => setDraftField(id, 'sell_trigger_enabled', e.target.checked)} disabled={saving === id} />
+                  <div className={styles.editGrid}>
+                    <div className={styles.editRow}>
+                      <span className={styles.editLabel}>{t('botAccount.sellTrigger')} <span className={styles.muted}>启用</span></span>
+                      <input type="checkbox" className={styles.toggleInput} checked={draft.sell_trigger_enabled} onChange={(e) => setDraftField(id, 'sell_trigger_enabled', e.target.checked)} disabled={saving === id} />
+                    </div>
+                    <div className={styles.editRow}>
+                      <span className={styles.editLabel}>{t('botAccount.triggerPrice')}</span>
+                      <input className={styles.editInput} value={draft.sell_trigger_price} onChange={(e) => setDraftField(id, 'sell_trigger_price', e.target.value)} disabled={saving === id || !draft.sell_trigger_enabled} /><span className={styles.unit}>(USDT)</span>
+                    </div>
+                    <div className={styles.editRow}>
+                      <span className={styles.editLabel}>{t('botAccount.direction')}</span>
+                      <select className={styles.editSelect} value={draft.sell_trigger_direction} onChange={(e) => setDraftField(id, 'sell_trigger_direction', e.target.value)} disabled={saving === id || !draft.sell_trigger_enabled}>
+                        <option value="BELOW_OR_EQUAL">{t('botAccount.dirBelow')}</option>
+                        <option value="ABOVE_OR_EQUAL">{t('botAccount.dirAbove')}</option>
+                      </select>
+                    </div>
+                    <div className={styles.editRow}>
+                      <span className={styles.editLabel}>{t('botAccount.orderType')}</span>
+                      <select className={styles.editSelect} value={draft.sell_trigger_order_type} onChange={(e) => setDraftField(id, 'sell_trigger_order_type', e.target.value)} disabled={saving === id || !draft.sell_trigger_enabled}>
+                        <option value="MARKET">{t('botAccount.typeMarket')}</option>
+                        <option value="LIMIT">{t('botAccount.typeLimit')}</option>
+                      </select>
+                    </div>
+                    <div className={styles.editRow}>
+                      <span className={styles.editLabel}>{t('botAccount.limitPrice')}</span>
+                      <input className={styles.editInput} value={draft.sell_limit_price} onChange={(e) => setDraftField(id, 'sell_limit_price', e.target.value)} disabled={saving === id || !draft.sell_trigger_enabled} /><span className={styles.unit}>(USDT)</span>
+                    </div>
+                    <div className={styles.editRow}>
+                      <span className={styles.editLabel}>{t('botAccount.orderQty')}</span>
+                      <input className={styles.editInput} value={draft.sell_order_qty} onChange={(e) => setDraftField(id, 'sell_order_qty', e.target.value)} disabled={saving === id || !draft.sell_trigger_enabled} /><span className={styles.unit}>(BTC)</span>
+                    </div>
                   </div>
-                  <div className={styles.editRow}>
-                    <span className={styles.editLabel}>{t('botAccount.triggerPrice')}</span>
-                    <input className={styles.editInput} value={draft.sell_trigger_price} onChange={(e) => setDraftField(id, 'sell_trigger_price', e.target.value)} disabled={saving === id || !draft.sell_trigger_enabled} /><span className={styles.unit}>(1e18)</span>
-                  </div>
-                  <div className={styles.editRow}>
-                    <span className={styles.editLabel}>{t('botAccount.direction')}</span>
-                    <select className={styles.editSelect} value={draft.sell_trigger_direction} onChange={(e) => setDraftField(id, 'sell_trigger_direction', e.target.value)} disabled={saving === id || !draft.sell_trigger_enabled}>
-                      <option value="BELOW_OR_EQUAL">{t('botAccount.dirBelow')}</option>
-                      <option value="ABOVE_OR_EQUAL">{t('botAccount.dirAbove')}</option>
-                    </select>
-                  </div>
-                  <div className={styles.editRow}>
-                    <span className={styles.editLabel}>{t('botAccount.orderType')}</span>
-                    <select className={styles.editSelect} value={draft.sell_trigger_order_type} onChange={(e) => setDraftField(id, 'sell_trigger_order_type', e.target.value)} disabled={saving === id || !draft.sell_trigger_enabled}>
-                      <option value="MARKET">{t('botAccount.typeMarket')}</option>
-                      <option value="LIMIT">{t('botAccount.typeLimit')}</option>
-                    </select>
-                  </div>
-                  <div className={styles.editRow}>
-                    <span className={styles.editLabel}>{t('botAccount.limitPrice')}</span>
-                    <input className={styles.editInput} value={draft.sell_limit_price} onChange={(e) => setDraftField(id, 'sell_limit_price', e.target.value)} disabled={saving === id || !draft.sell_trigger_enabled} /><span className={styles.unit}>(1e18)</span>
-                  </div>
-                  <div className={styles.editRow}>
-                    <span className={styles.editLabel}>{t('botAccount.orderQty')}</span>
-                    <input className={styles.editInput} value={draft.sell_order_qty} onChange={(e) => setDraftField(id, 'sell_order_qty', e.target.value)} disabled={saving === id || !draft.sell_trigger_enabled} /><span className={styles.unit}>(1e18)</span>
-                  </div>
-                </div>
 
-                <div className={styles.saveBar}>
-                  <button type="button" className={styles.cancelBtn} onClick={() => closeEditor(id)} disabled={saving === id}>{t('botAccount.cancel')}</button>
-                  <button type="button" className={styles.saveBtn} onClick={() => void saveEditor(id)} disabled={saving === id}>{t('botAccount.saveAll')}</button>
+                  <div className={styles.saveBar}>
+                    <button type="button" className={styles.cancelBtn} onClick={() => closeEditor(id)} disabled={saving === id}>{t('botAccount.cancel')}</button>
+                    <button type="button" className={styles.saveBtn} onClick={() => void saveEditor(id)} disabled={saving === id}>{t('botAccount.saveAll')}</button>
+                  </div>
                 </div>
-              </div>)}
+              )}
 
               {!isEditing && (
                 <div style={{ marginTop: 8 }}>
