@@ -447,3 +447,8 @@
     animation: none;
   }
 }
+
+/* ---------------------------------------------------------------- navy theme */
+:global(.theme-navy) .panelBar {
+  background: linear-gradient(180deg, #162040, #121a35);
+}

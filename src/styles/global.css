@@ -93,7 +93,7 @@
 
   /* ------------------------------------------------------------------ layout */
   --header-height: 68px;
-  --container-max: 1240px;
+  --container-max: 1480px;
   --container-pad: clamp(16px, 3vw, 32px);
 
   /* ------------------------------------------------------------------ motion */
@@ -109,44 +109,93 @@
 }
 
 /* ==========================================================================
+   Public navy theme — deep blue canvas applied to Home / Markets / Stocks /
+   Bots pages. Keeps the official site structure, swaps surface & text tokens
+   to a cohesive deep navy-blue palette so the four public pages share one
+   background tone while staying readable.
+   ========================================================================== */
+.theme-navy {
+  color-scheme: dark;
+
+  --color-page: #0a0e22;
+  --color-surface: #121a35;
+  --color-surface-muted: #0d142e;
+  --color-surface-sunken: #0a0e22;
+  --color-card: #121a35;
+  --color-card-hover: #162040;
+  --color-panel: #121a35;
+  --color-inset: #0c1329;
+  --color-bg: #0a0e22;
+  --color-bg-elevated: #0d142e;
+
+  --color-border: #243252;
+  --color-border-strong: #34466e;
+  --color-grid-line: rgba(255, 255, 255, 0.06);
+  --color-skeleton-a: #162040;
+  --color-skeleton-b: #1e2c52;
+
+  --color-text: #e2e8ff;
+  --color-text-primary: #f0f4ff;
+  --color-text-secondary: #9fb0cc;
+  --color-text-muted: #6b7c9a;
+
+  --color-ink: #f0f4ff;
+  --color-ink-hover: #ffffff;
+  --color-accent: #4a7cff;
+  --color-accent-hover: #6b96ff;
+  --color-accent-soft: rgba(74, 124, 255, 0.12);
+  --color-success: #3ecf8e;
+  --color-success-soft: rgba(62, 207, 142, 0.14);
+  --color-danger: #e5484d;
+  --color-danger-soft: rgba(229, 72, 77, 0.14);
+  --color-warning: #e3a843;
+  --color-warning-soft: rgba(227, 168, 67, 0.14);
+
+  --shadow-sm: 0 1px 2px rgba(10, 14, 34, 0.55);
+  --shadow-md: 0 1px 2px rgba(10, 14, 34, 0.5), 0 10px 28px rgba(10, 14, 34, 0.5);
+  --shadow-lg: 0 2px 6px rgba(10, 14, 34, 0.5), 0 24px 56px rgba(10, 14, 34, 0.55);
+  --shadow-card: var(--shadow-sm);
+}
+
+/* ==========================================================================
    Trading terminal — dark scope. Applied to /trade only.
    ========================================================================== */
 .theme-dark {
   color-scheme: dark;
 
-  --color-page: #07070a;
-  --color-surface: #101015;
-  --color-surface-muted: #0c0c11;
-  --color-surface-sunken: #0a0a0e;
-  --color-card: #14141a;
-  --color-card-hover: #191920;
-  --color-panel: #101015;
-  --color-inset: #0a0a0e;
-  --color-bg: #07070a;
-  --color-bg-elevated: #0c0c11;
+  --color-page: #060a1a;
+  --color-surface: #0d1329;
+  --color-surface-muted: #0a0f22;
+  --color-surface-sunken: #060a1a;
+  --color-card: #0f1730;
+  --color-card-hover: #14203f;
+  --color-panel: #0d1329;
+  --color-inset: #080c1c;
+  --color-bg: #060a1a;
+  --color-bg-elevated: #0a0f22;
 
-  --color-border: #22222b;
-  --color-border-strong: #2f2f3a;
-  --color-grid-line: rgba(255, 255, 255, 0.05);
-  --color-skeleton-a: #1b1b22;
-  --color-skeleton-b: #24242d;
+  --color-border: #1d2947;
+  --color-border-strong: #2a3c62;
+  --color-grid-line: rgba(96, 132, 255, 0.08);
+  --color-skeleton-a: #14203f;
+  --color-skeleton-b: #1b2a4f;
 
-  --color-text: #f4f5f7;
-  --color-text-primary: #f4f5f7;
-  --color-text-secondary: #9aa1ad;
-  --color-text-muted: #6a7280;
+  --color-text: #e6ecff;
+  --color-text-primary: #f2f6ff;
+  --color-text-secondary: #9fb0cc;
+  --color-text-muted: #6b7c9a;
 
-  --color-ink: #f4f5f7;
+  --color-ink: #f2f6ff;
   --color-ink-hover: #ffffff;
-  --color-accent: #3b6cff;
-  --color-accent-hover: #5a84ff;
-  --color-accent-soft: rgba(59, 108, 255, 0.14);
-  --color-success: #16c784;
-  --color-success-soft: rgba(22, 199, 132, 0.12);
-  --color-danger: #ea3943;
-  --color-danger-soft: rgba(234, 57, 67, 0.12);
-  --color-warning: #e0a33c;
-  --color-warning-soft: rgba(224, 163, 60, 0.12);
+  --color-accent: #4a7cff;
+  --color-accent-hover: #6b96ff;
+  --color-accent-soft: rgba(74, 124, 255, 0.14);
+  --color-success: #3ecf8e;
+  --color-success-soft: rgba(62, 207, 142, 0.12);
+  --color-danger: #e5484d;
+  --color-danger-soft: rgba(229, 72, 77, 0.12);
+  --color-warning: #e3a843;
+  --color-warning-soft: rgba(227, 168, 67, 0.12);
 
   /* Terminal chrome stays deliberately tight. */
   --radius-xs: 2px;

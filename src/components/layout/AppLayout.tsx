@@ -8,16 +8,22 @@ import styles from './AppLayout.module.css';
 export function AppLayout() {
   const { pathname } = useLocation();
   /**
-   * The official site is light; the trading terminal keeps the dark system.
-   * The scope is applied to <body> so overscroll and the sticky header follow
-   * the same theme without every page re-declaring tokens.
+   * 交易终端 /trade 走更深的 terminal 深色；其余所有公开页面
+   *（Home / Markets / Stocks / Bots / Portfolio / Insights / Download /
+   * Register / NotFound）全部统一为协调的深蓝系（navy），各板块配色搭配一致。
+   * 作用域挂在 <body> 上，超长滚动、粘性表头与概要卡片共享同一套深色 tokens。
    */
   const isTerminal = pathname === '/trade' || pathname.startsWith('/trade/');
+  const isNavy = !isTerminal;
 
   useEffect(() => {
     document.body.classList.toggle('theme-dark', isTerminal);
-    return () => document.body.classList.remove('theme-dark');
-  }, [isTerminal]);
+    document.body.classList.toggle('theme-navy', isNavy && !isTerminal);
+    return () => {
+      document.body.classList.remove('theme-dark');
+      document.body.classList.remove('theme-navy');
+    };
+  }, [isTerminal, isNavy]);
 
   return (
     <div className={styles.shell}>

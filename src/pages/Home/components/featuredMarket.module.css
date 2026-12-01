@@ -332,3 +332,14 @@
     font-size: 34px;
   }
 }
+
+/* ---------------------------------------------------------------- navy theme */
+:global(.theme-navy) .marketBlock::before {
+  background:
+    radial-gradient(70% 60% at 100% 0%, rgba(74, 124, 255, 0.10) 0%, rgba(74, 124, 255, 0) 62%),
+    linear-gradient(180deg, #121a35 0%, #121a35 100%);
+}
+
+:global(.theme-navy) .previewBlock {
+  background: linear-gradient(180deg, #121a35 0%, #162040 100%);
+}

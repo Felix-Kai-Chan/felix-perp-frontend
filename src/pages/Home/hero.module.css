@@ -451,3 +451,27 @@
     animation: none;
   }
 }
+
+/* ---------------------------------------------------------------- navy theme */
+/* Deep-blue public theme: keep the pearl sculpture glowing, but tint the stage
+   background and glass pills so text stays readable on the navy canvas. */
+:global(.theme-navy) .hero {
+  background:
+    radial-gradient(90% 100% at 88% 44%, rgba(74, 124, 255, 0.12) 0%, rgba(74, 124, 255, 0) 68%),
+    radial-gradient(80% 80% at 3% 100%, rgba(36, 50, 82, 0.55) 0%, rgba(36, 50, 82, 0) 62%),
+    linear-gradient(180deg, #0c142e 0%, var(--color-page) 72%, var(--color-page) 100%);
+}
+
+:global(.theme-navy) .kicker {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: var(--color-border);
+}
+
+:global(.theme-navy) .tag {
+  background: rgba(18, 26, 53, 0.82);
+  border-color: var(--color-border);
+}
+
+:global(.theme-navy) .groundShadow {
+  background: radial-gradient(closest-side, rgba(0, 0, 0, 0.4), rgba(0, 0, 0, 0));
+}

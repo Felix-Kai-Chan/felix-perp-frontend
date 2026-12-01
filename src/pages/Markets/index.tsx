@@ -131,7 +131,7 @@ export default function MarketsPage() {
       </Card>
 
       <Card>
-        <PriceChart symbol={selected} marketType="crypto" title={`${selected} · ${t('common.viewChart')}`} />
+        <PriceChart symbol={selected} marketType="crypto" theme="navy" title={`${selected} · ${t('common.viewChart')}`} />
       </Card>
 
       <div className={styles.notes}>

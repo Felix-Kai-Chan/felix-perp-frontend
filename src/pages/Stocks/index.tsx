@@ -62,7 +62,7 @@ export default function StocksPage() {
       </Card>
 
       <Card>
-        <PriceChart symbol={selected} marketType="stocks" title={`${selected} · ${t('common.viewChart')}`} />
+        <PriceChart symbol={selected} marketType="stocks" theme="navy" title={`${selected} · ${t('common.viewChart')}`} />
       </Card>
 
       <div className={styles.notes}>

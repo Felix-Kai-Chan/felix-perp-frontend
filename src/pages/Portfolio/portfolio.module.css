@@ -48,7 +48,8 @@
 
 .grid2 {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  /* 交易记录/持仓等表格改为整行全宽，横向铺开可直接看全所有列，不再两列挤在一起被截断。 */
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
 }
 
@@ -56,6 +57,8 @@
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
+  /* 极窄屏兜底：列有最小宽度，超出时可横向滚动，保证任何记录都能看全。 */
+  overflow-x: auto;
 }
 
 .head,
@@ -77,6 +80,22 @@
 
 .c5 {
   grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.c3,
+.c4,
+.c5 {
+  min-width: 100%;
+}
+
+.head.c4,
+.row.c4 {
+  min-width: 640px;
+}
+
+.head.c5,
+.row.c5 {
+  min-width: 820px;
 }
 
 .head {

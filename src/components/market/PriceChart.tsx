@@ -32,7 +32,7 @@ interface ChartPalette {
 }
 
 /** lightweight-charts paints to canvas, so colours must be concrete values. */
-const PALETTES: Record<'light' | 'dark', ChartPalette> = {
+const PALETTES: Record<'light' | 'dark' | 'navy', ChartPalette> = {
   light: {
     text: '#8a919d',
     grid: 'rgba(17, 24, 39, 0.06)',
@@ -51,6 +51,16 @@ const PALETTES: Record<'light' | 'dark', ChartPalette> = {
     upVolume: 'rgba(22, 199, 132, 0.4)',
     downVolume: 'rgba(234, 57, 67, 0.4)',
   },
+  // Deep-blue public pages: fluorescent/neon candles on a deep-blue canvas.
+  navy: {
+    text: '#9fb0cc',
+    grid: 'rgba(86, 116, 255, 0.10)',
+    border: 'rgba(86, 116, 255, 0.28)',
+    up: '#22e0a1',        // fluorescent green
+    down: '#ff3f7f',      // fluorescent pink-red
+    upVolume: 'rgba(34, 224, 161, 0.38)',
+    downVolume: 'rgba(255, 63, 127, 0.38)',
+  },
 };
 
 export interface PriceChartProps {
@@ -60,8 +70,8 @@ export interface PriceChartProps {
   marketType: 'crypto' | 'stocks';
   limit?: number;
   title?: string;
-  /** Official site uses light; the trading terminal uses dark. */
-  theme?: 'light' | 'dark';
+  /** Official site uses light; the trading terminal uses dark; deep-blue public pages use navy. */
+  theme?: 'light' | 'dark' | 'navy';
 }
 
 function toSeconds(ms: number): UTCTimestamp {
@@ -126,7 +136,10 @@ export function PriceChart({ symbol, marketType, limit = 200, title, theme = 'li
       width: Math.max(1, container.clientWidth),
       height: Math.max(1, container.clientHeight),
       autoSize: false,
-      layout: { background: { color: 'transparent' }, textColor: palette.text },
+      layout: {
+        background: { color: theme === 'navy' ? '#0a0e22' : 'transparent' },
+        textColor: palette.text,
+      },
       grid: {
         vertLines: { color: palette.grid },
         horzLines: { color: palette.grid },

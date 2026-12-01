@@ -801,3 +801,89 @@
   font-weight: 600;
   opacity: 0.75;
 }
+
+/* ======================================================================
+   navy theme overrides — Register & Download product visuals
+   (the base rules above are tuned for a light canvas; these re-tint the
+   auth visual and download hero/phone into the cohesive deep-blue family).
+   ====================================================================== */
+:global(.theme-navy) .authVisual {
+  background:
+    radial-gradient(70% 60% at 50% 20%, rgba(74, 124, 255, 0.18) 0%, rgba(74, 124, 255, 0) 62%),
+    linear-gradient(165deg, #0e1633 0%, #0a0f22 100%);
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-lg);
+}
+
+:global(.theme-navy) .authVisual::before,
+:global(.theme-navy) .authVisual::after {
+  border-color: rgba(122, 160, 255, 0.18);
+}
+
+:global(.theme-navy) .authVisualCore {
+  background:
+    radial-gradient(40% 34% at 34% 26%, rgba(122, 160, 255, 0.5) 0%, rgba(122, 160, 255, 0) 64%),
+    linear-gradient(150deg, #21345f 0%, #16223f 46%, #0e1730 100%);
+  box-shadow:
+    0 28px 52px -20px rgba(0, 0, 0, 0.6),
+    inset -12px -16px 32px rgba(6, 10, 26, 0.6),
+    inset 10px 14px 30px rgba(122, 160, 255, 0.18);
+}
+
+:global(.theme-navy) .authVisualLabel {
+  color: var(--color-text-muted);
+}
+
+:global(.theme-navy) .downloadHero {
+  background:
+    radial-gradient(80% 70% at 88% 6%, rgba(74, 124, 255, 0.16) 0%, rgba(74, 124, 255, 0) 60%),
+    linear-gradient(170deg, #0e1633 0%, #0a1024 58%, #080d1e 100%);
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-lg);
+}
+
+:global(.theme-navy) .downloadCopy {
+  color: var(--color-text-secondary);
+}
+
+:global(.theme-navy) .platform {
+  border-color: var(--color-border-strong);
+  color: var(--color-text-secondary);
+  background: var(--color-surface);
+}
+
+:global(.theme-navy) .phone {
+  border-color: var(--color-border-strong);
+  background: #0d1428;
+  box-shadow: 0 28px 56px -24px rgba(0, 0, 0, 0.6);
+}
+
+:global(.theme-navy) .phoneScreen {
+  background: linear-gradient(160deg, #111c38 0%, #0c1430 60%, #0a0f24 100%);
+  border: 1px solid var(--color-border);
+}
+
+:global(.theme-navy) .phoneTopline {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+:global(.theme-navy) .phoneTitle {
+  color: var(--color-text-muted);
+}
+
+:global(.theme-navy) .phoneValue {
+  color: var(--color-text-primary);
+}
+
+:global(.theme-navy) .phoneChart {
+  border-bottom-color: var(--color-border);
+  background: linear-gradient(155deg, transparent 48%, rgba(74, 124, 255, 0.7) 49%, transparent 50%);
+}
+
+:global(.theme-navy) .qrPlaceholder {
+  border-color: var(--color-border-strong);
+  color: var(--color-text-muted);
+  background: rgba(13, 20, 40, 0.7);
+}

@@ -32,6 +32,8 @@
 
 .cardWide {
   width: 100%;
+  /* 详情页所有卡片横跨整行：交易记录等宽表格占满宽度，避免被 auto-fit 多列挤窄而截断。 */
+  grid-column: 1 / -1;
 }
 
 .apiAbsentChip {
@@ -49,7 +51,7 @@
 
 .botGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
   gap: 12px;
   margin-top: 12px;
 }
@@ -294,6 +296,47 @@
   margin: 10px 0 0;
   font-size: var(--text-xs);
   color: var(--color-text-secondary);
+}
+
+/* --------------------------------------------------- follow mark price */
+
+.followRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+}
+
+.followRow .fieldLabel {
+  margin-bottom: 0;
+  font-weight: 600;
+}
+
+.offsetInput {
+  width: 90px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  outline: none;
+}
+
+.offsetInput:focus {
+  border-color: var(--color-accent);
+}
+
+.offsetInput:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 /* --------------------------------------------------- currency bar */

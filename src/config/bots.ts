@@ -164,14 +164,16 @@ export interface BotIdentity {
   symbol: string;
   enabledDefault: boolean;
   chainId: number;
+  // 该 Bot 独立 CLI 进程使用的钱包地址（公开链上地址，非私钥），用于前端查询该 Bot 的历史订单与成交。
+  wallet: string;
 }
 
 /** 四 Bot 身份参考（每个 Bot 的 .env.bot-* 独立定义 BOT_NAME/钱包；此处仅展示标识与固定常量）。 */
 export const BOT_IDENTITIES: Record<BotId, BotIdentity> = {
-  W: { id: 'W', name: 'Bot W', network: 'Sepolia', symbol: 'BTC-PERP', enabledDefault: false, chainId: 11155111 },
-  X: { id: 'X', name: 'Bot X', network: 'Sepolia', symbol: 'BTC-PERP', enabledDefault: false, chainId: 11155111 },
-  Y: { id: 'Y', name: 'Bot Y', network: 'Sepolia', symbol: 'BTC-PERP', enabledDefault: false, chainId: 11155111 },
-  Z: { id: 'Z', name: 'Bot Z', network: 'Sepolia', symbol: 'BTC-PERP', enabledDefault: false, chainId: 11155111 },
+  W: { id: 'W', name: 'Bot W', network: 'Sepolia', symbol: 'BTC-PERP', enabledDefault: false, chainId: 11155111, wallet: '0x1b26fc1247397d0Eed5ED68dD5F3D6f51c79B320' },
+  X: { id: 'X', name: 'Bot X', network: 'Sepolia', symbol: 'BTC-PERP', enabledDefault: false, chainId: 11155111, wallet: '0x2Ca430Cc042b257aD0D6198C73f3A9851E522755' },
+  Y: { id: 'Y', name: 'Bot Y', network: 'Sepolia', symbol: 'BTC-PERP', enabledDefault: false, chainId: 11155111, wallet: '0x06118bC34fb684F855e206A84d76F26B9d507118' },
+  Z: { id: 'Z', name: 'Bot Z', network: 'Sepolia', symbol: 'BTC-PERP', enabledDefault: false, chainId: 11155111, wallet: '0x7a08375Ed8A42EfF22fe8698a85bB018B49a56DD' },
 };
 
 /** 该 Bot 在四 Bot 参考计划中的角色摘要（静态，不可在前端修改）。 */

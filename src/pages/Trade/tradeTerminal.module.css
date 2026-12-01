@@ -72,13 +72,15 @@
 
 .topGrid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 320px;
+  /* 订单簿 + 最近成交 拉宽，下单票固定较窄，横向铺开可直接看全各列。 */
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) 300px;
   gap: 12px;
 }
 
 .bottomGrid {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1.2fr);
+  /* 持仓表与未成交委托表拉宽，账户汇总收窄。 */
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 0.85fr) minmax(0, 1.5fr);
   gap: 12px;
 }
 
@@ -134,8 +136,9 @@
 .bookRows {
   display: flex;
   flex-direction: column;
-  max-height: 210px;
-  overflow: hidden;
+  max-height: 240px;
+  /* 记录多时可滚动查看全部，不再被 overflow:hidden 直接裁掉。 */
+  overflow-y: auto;
 }
 
 .bookRows > div {
@@ -206,8 +209,9 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  max-height: 460px;
-  overflow: hidden;
+  max-height: 640px;
+  /* 成交列表可滚动看全，不再被裁切。 */
+  overflow-y: auto;
 }
 
 .tradeRows > div {

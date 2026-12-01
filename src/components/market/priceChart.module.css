@@ -100,3 +100,48 @@
     height: 260px;
   }
 }
+
+
+/* ---------------------------------------------------------------- navy theme */
+/* Crypto / Stocks chart panels sit on the deep-blue canvas; use fluorescent
+   neon candle colors and a matching deep-blue chart background so the chart
+   reads as one continuous dark surface instead of a gray island. */
+:global(.theme-navy) .canvas {
+  background: #0a0e22;
+  border-radius: 6px;
+}
+
+:global(.theme-navy) .intervalButton {
+  border-color: rgba(56, 189, 248, 0.35);
+  color: var(--color-text-secondary);
+}
+
+:global(.theme-navy) .intervalButton:hover {
+  border-color: rgba(56, 189, 248, 0.6);
+  color: #22d3ee;
+}
+
+:global(.theme-navy) .intervalActive {
+  background: #22d3ee;
+  border-color: #22d3ee;
+  color: #050505;
+}
+
+:global(.theme-navy) .refresh {
+  border-color: rgba(56, 189, 248, 0.35);
+  color: var(--color-text-secondary);
+}
+
+:global(.theme-navy) .refresh:hover {
+  border-color: #22d3ee;
+  color: #22d3ee;
+}
+
+:global(.theme-navy) .overlay {
+  background: rgba(10, 14, 34, 0.6);
+}
+
+:global(.theme-navy) .meta {
+  color: var(--color-text-muted);
+  opacity: 0.85;
+}
