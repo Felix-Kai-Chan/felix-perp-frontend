@@ -44,6 +44,10 @@ export function TopNav() {
     void wallet.connect();
   };
 
+  const onLogout = () => {
+    void wallet.disconnect();
+  };
+
   const walletLabel = wallet.address
     ? shortAddr(wallet.address)
     : wallet.status === 'connecting'
@@ -86,6 +90,11 @@ export function TopNav() {
           >
             {wallet.status === 'unavailable' ? t('portfolio.noWallet') : walletLabel}
           </Button>
+          {wallet.address && (
+            <Button size="sm" variant="ghost" className={styles.logoutButton} onClick={onLogout} title={t('nav.logout')}>
+              {t('nav.logout')}
+            </Button>
+          )}
           <button
             type="button"
             className={styles.menuButton}
@@ -125,6 +134,11 @@ export function TopNav() {
             >
               {wallet.status === 'unavailable' ? t('portfolio.noWallet') : walletLabel}
             </Button>
+            {wallet.address && (
+              <Button size="sm" variant="ghost" onClick={onLogout} title={t('nav.logout')}>
+                {t('nav.logout')}
+              </Button>
+            )}
           </div>
         </div>
       )}

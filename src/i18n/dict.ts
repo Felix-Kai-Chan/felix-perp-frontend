@@ -36,6 +36,7 @@ export const dict: Record<Lang, MessageTree> = {
       bots: 'Bot 管理',
       relayer: 'Relayer 监控',
       botsAccount: 'Bot 账户',
+      logout: '登出/切换',
       brandAria: 'FELIX PerpDEX 首页',
     },
     common: {
@@ -596,6 +597,7 @@ export const dict: Record<Lang, MessageTree> = {
       bots: 'Bots',
       relayer: 'Relayer',
       botsAccount: 'Bot Accounts',
+      logout: 'Disconnect',
       brandAria: 'FELIX PerpDEX home',
     },
     common: {

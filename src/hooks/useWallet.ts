@@ -31,6 +31,7 @@ export interface WalletState {
   error: string | null;
   hasProvider: boolean;
   connect: () => Promise<void>;
+  disconnect: () => Promise<void>;
   signTypedData: (payload: TypedDataPayload) => Promise<string>;
   signMessage: (message: string) => Promise<string>;
 }
@@ -164,6 +165,32 @@ export function useWallet(): WalletState {
     }
   }, [applyAccount, applyChain]);
 
+  const disconnect = useCallback(async (): Promise<void> => {
+    const provider = getProvider();
+    // 尽量撤销 MetaMask 对当前 dapp 的 eth_accounts 权限（兼容新版 MetaMask；旧版不支持则忽略）。
+    try {
+      if (provider) {
+        const perms = await provider.request({ method: 'wallet_getPermissions' }).catch(() => null);
+        const hasAccounts = Array.isArray(perms) && perms.some(
+          (p: any) => p && p.capabilities && typeof p.capabilities === 'object' && 'eth_accounts' in p.capabilities
+        );
+        if (hasAccounts) {
+          await provider.request({ method: 'wallet_revokePermissions', params: [{ eth_accounts: {} }] }).catch(() => undefined);
+        }
+      }
+    } catch {
+      // 权限撤销失败不阻断本地清空
+    }
+
+    // 清本地状态
+    addressRef.current = null;
+    chainIdRef.current = null;
+    setAddress(null);
+    setChainId(null);
+    setStatus('disconnected');
+    setError(null);
+  }, []);
+
   const signTypedData = useCallback(async (payload: TypedDataPayload): Promise<string> => {
     const provider = getProvider();
     if (!provider) {
@@ -200,5 +227,5 @@ export function useWallet(): WalletState {
     return signature;
   }, []);
 
-  return { status, address, chainId, error, hasProvider, connect, signTypedData, signMessage };
+  return { status, address, chainId, error, hasProvider, connect, disconnect, signTypedData, signMessage };
 }

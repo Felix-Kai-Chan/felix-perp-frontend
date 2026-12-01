@@ -230,6 +230,12 @@
     gap: var(--space-3);
   }
 
+  .logoutButton {
+    margin-left: 6px;
+    padding: 2px 8px;
+    font-size: 11px;
+  }
+
   .walletButton {
     display: none;
   }
