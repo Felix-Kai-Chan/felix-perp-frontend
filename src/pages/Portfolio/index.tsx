@@ -9,6 +9,7 @@ import { useI18n } from '../../i18n';
 import { useSharedWallet as useWallet } from '../../hooks/walletContext';
 import { useCancelOrder, useFills, useMargin, useOrders } from '../../hooks/useTradeData';
 import { useAccount, useDeposits, useLedger } from '../../hooks/usePortfolio';
+import { useDeposit } from '../../hooks/useDeposit';
 import { formatFixed8 } from '../../services/units';
 import { CHAIN_ID, loadTradeConfig } from '../../config/trade';
 import { makeCancelTypedData, orderExpiry, randomNonce } from '../../services/eip712';
@@ -33,6 +34,60 @@ const shortAddr = (addr: string) => `${addr.slice(0, 6)}…${addr.slice(-4)}`;
 const shortHash = (h: string) => (h.length > 18 ? `${h.slice(0, 10)}…${h.slice(-6)}` : h);
 
 const isOpenStatus = (status: string) => status === 'OPEN' || status === 'PARTIAL';
+
+
+function DepositCard({ wallet, account }: { wallet: ReturnType<typeof useWallet>; account: ReturnType<typeof useAccount>['data'] | null }) {
+  const { t } = useI18n();
+  const deposit = useDeposit(wallet.address ?? null);
+  const [amount, setAmount] = useState('');
+
+  const handleDeposit = async () => {
+    if (!amount.trim()) { deposit.reset(); return; }
+    await deposit.deposit(amount);
+  };
+
+  const isLowBalance = account ? BigInt(account.available ?? '0') <= 0n : true;
+
+  return (
+    <Card className={styles.depositCard}>
+      <h2 className={styles.cardTitle}>{t('portfolio.depositTitle')}</h2>
+      {wallet.status !== 'connected' ? (
+        <div className={styles.empty}>{t('portfolio.depositNeedWallet')}</div>
+      ) : (
+        <>
+          <div className={styles.depositRow}>
+            <span className={styles.depositLabel}>{t('portfolio.depositTo')}:</span>
+            <span className={styles.depositAddr}>{deposit.dealerAddress || '—'}</span>
+            <button type="button" className={styles.copyBtn} onClick={() => void navigator.clipboard?.writeText(deposit.dealerAddress || '')} title="复制地址">复制</button>
+          </div>
+          <div className={styles.depositRow}>
+            <span className={styles.depositLabel}>{t('portfolio.depositAsset')}: USDT (Sepolia)</span>
+          </div>
+          <div className={styles.depositRow}>
+            <label className={styles.depositLabel}>{t('portfolio.depositAmount')}</label>
+            <input className={styles.depositInput} type="text" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="例如 50" />
+            <span className={styles.depositUnit}>USDT</span>
+            <Button size="sm" onClick={handleDeposit} disabled={deposit.status !== 'idle' || !amount.trim() || BigInt(amount) <= 0n}>
+              {deposit.status === 'idle' ? t('portfolio.depositBtn') : t('portfolio.depositProcessing')}
+            </Button>
+          </div>
+          {deposit.status === 'confirming' && (
+            <div className={styles.depositHint}>{t('portfolio.depositConfirming')}</div>
+          )}
+          {deposit.status === 'success' && (
+            <div className={`${styles.depositHint} ${styles.depositSuccess}`}>{t('portfolio.depositSuccess')}</div>
+          )}
+          {deposit.error && (
+            <div className={`${styles.depositHint} ${styles.depositError}`}>{deposit.error}</div>
+          )}
+          {!isLowBalance && deposit.status === 'idle' && (
+            <div className={`${styles.depositHint} ${styles.depositInfo}`}>{t('portfolio.depositEnough')}: {(account?.available && usd18(account.available)) || '0'} USDT</div>
+          )}
+        </>
+      )}
+    </Card>
+  );
+}
 
 export default function PortfolioPage() {
   const { t } = useI18n();
@@ -160,6 +215,8 @@ export default function PortfolioPage() {
             </div>
             <p className={styles.note}>{t('portfolio.note')}</p>
           </Card>
+
+          <DepositCard wallet={wallet} account={account.data} />
 
           <div className={styles.grid2}>
             <Card>

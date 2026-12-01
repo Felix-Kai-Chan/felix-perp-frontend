@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
 import { useCancelOrder, useFills, useMargin, useMarkPrice, useOrderBook, useOrders } from '../../hooks/useTradeData';
+import { useAccount } from '../../hooks/usePortfolio';
 import { useSharedWallet as useWallet } from '../../hooks/walletContext';
 import { CHAIN_ID, DEFAULT_LEVERAGE, loadTradeConfig, ORDER_PRICE_MAX_1E8, ORDER_PRICE_MIN_1E8 } from '../../config/trade';
 import { createOrderMessage, makeCancelTypedData, makeOrderTypedData, newOrderId, orderExpiry, parseFixed8, randomNonce } from '../../services/eip712';
@@ -31,6 +32,7 @@ export function TradeTerminal() {
   const config = useMemo(() => loadTradeConfig(), []);
   const book = useOrderBook();
   const margin = useMargin();
+  const account = useAccount(wallet.address);
   const markPrice = useMarkPrice();
   const orders = useOrders(wallet.address);
   const fills = useFills(wallet.address);
@@ -58,6 +60,10 @@ export function TradeTerminal() {
     try {
       const p = parseFixed8(price); const q = parseFixed8(qty);
       if (BigInt(p) < ORDER_PRICE_MIN_1E8 || BigInt(p) > ORDER_PRICE_MAX_1E8) throw new Error(t('trade.errPriceRange'));
+      // 下单前保证金前置校验：required(1e18) = price_1e8 * qty_1e8 * 10（杠杆10, USDTScale=100）
+      const available = BigInt(account.data?.available ?? '0');
+      const required = BigInt(p) * BigInt(q) * 10n;
+      if (required > 0n && available < required) throw new Error(t('trade.errInsufficientMargin'));
       const clientOrderId = newOrderId(); const nonce = randomNonce(); const expiry = orderExpiry();
       const message = createOrderMessage(config, wallet.address, side, p, q, tif, nonce, expiry);
       const signature = await wallet.signTypedData(makeOrderTypedData(config, message));

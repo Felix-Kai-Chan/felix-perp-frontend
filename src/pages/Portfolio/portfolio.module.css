@@ -161,3 +161,88 @@
   font-size: 0.8rem;
   color: #d4a017;
 }
+
+/* 充值卡片 */
+.depositCard {
+  border: 1px solid rgba(96, 165, 250, 0.35);
+  background: rgba(96, 165, 250, 0.05);
+}
+
+.depositRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.55rem;
+  font-size: 0.82rem;
+}
+
+.depositLabel {
+  opacity: 0.75;
+  font-size: 0.78rem;
+}
+
+.depositAddr {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.75rem;
+  word-break: break-all;
+  opacity: 0.9;
+}
+
+.depositInput {
+  flex: 1;
+  min-width: 120px;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 6px;
+  color: inherit;
+  font-size: 0.82rem;
+  padding: 0.3rem 0.6rem;
+}
+
+.depositInput:focus {
+  outline: none;
+  border-color: #60a5fa;
+}
+
+.depositUnit {
+  font-size: 0.75rem;
+  opacity: 0.7;
+}
+
+.depositHint {
+  margin-top: 0.4rem;
+  font-size: 0.76rem;
+  padding: 0.4rem 0.6rem;
+  border-radius: 6px;
+  background: rgba(148, 163, 184, 0.12);
+}
+
+.depositSuccess {
+  color: #16c784;
+  background: rgba(22, 199, 132, 0.1);
+}
+
+.depositError {
+  color: #ea3943;
+  background: rgba(234, 57, 67, 0.1);
+}
+
+.depositInfo {
+  color: #60a5fa;
+  background: rgba(96, 165, 250, 0.1);
+}
+
+.copyBtn {
+  font-size: 0.7rem;
+  padding: 0.1rem 0.45rem;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  background: transparent;
+  color: inherit;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.copyBtn:hover {
+  border-color: #60a5fa;
+}
