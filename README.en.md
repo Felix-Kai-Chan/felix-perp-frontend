@@ -276,7 +276,7 @@ cd felix-perp-frontend && npm run build                # tsc + vite build
 | :--- | :--- |
 | `VITE_FELIX_API_BASE` | blank = same-origin (recommended); set absolute only across hosts |
 | `VITE_PROXY_TARGET` | dev `/api` proxy target, default `http://127.0.0.1:8082` |
-| `VITE_FELIX_DEX_ADDR`/`VITE_FELIX_BASE_TOKEN_ADDR`/`VITE_FELIX_QUOTE_TOKEN_ADDR` | contract addresses for EIP-712 orders (missing disables place/cancel) |
+| `VITE_FELIX_DEX_ADDR`/`VITE_FELIX_BASE_TOKEN_ADDR`/`VITE_FELIX_QUOTE_TOKEN_ADDR` | contract addresses for EIP-712 orders; **leave empty to auto-load from `GET /api/trade/config`**, set only to override |
 | `VITE_FELIX_TAKER_ADDR`/`VITE_FELIX_FEE_RATE` | optional: resting taker address, fee rate (1e18 decimal string, default 0) |
 
 </details>
@@ -487,7 +487,8 @@ MODE=run ./scripts/run-all.sh -yes      # real run (requires confirmation)
 | `/bots` · `/insights` · `/download` · `/register` | Bots / AI insights / download / register |
 
 - Wallet: EIP-1193 (MetaMask) + one shared `WalletProvider` app-wide.
-- Trading: EIP-712 place/cancel; bilingual (zh/en).
+  - **Logout / switch account**: switching opens the MetaMask account picker via `wallet_requestPermissions`; logout disconnects and clears the local session. The auth token is bound to the signing wallet address and `apiClient` only sends a token matching the current wallet, so switching accounts never reuses a stale session.
+- Trading: EIP-712 place/cancel; the DEX / base / quote addresses and chainId needed for signing are **auto-loaded from the backend `GET /api/trade/config`** (matches the verifier; override with `VITE_FELIX_*`); bilingual (zh/en).
 - `npm run dev` / `npm run build` (`tsc --noEmit && vite build`).
 
 ---

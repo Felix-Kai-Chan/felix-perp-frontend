@@ -1,3 +1,5 @@
+> **快速开始**：本地/Sepolia 全链路运行请先看 [docs/RUNBOOK.md](docs/RUNBOOK.md)。一条命令起全套：`./dev start --network sepolia`
+
 <div align="center">
 
 # ⚡ FELIX PerpDEX
@@ -277,7 +279,7 @@ cd felix-perp-frontend && npm run build                # tsc + vite build
 | :--- | :--- |
 | `VITE_FELIX_API_BASE` | 留空=同源（推荐）；仅跨主机时设绝对地址 |
 | `VITE_PROXY_TARGET` | 开发 `/api` 代理目标，默认 `http://127.0.0.1:8082` |
-| `VITE_FELIX_DEX_ADDR`/`VITE_FELIX_BASE_TOKEN_ADDR`/`VITE_FELIX_QUOTE_TOKEN_ADDR` | EIP-712 下单所需合约地址（缺失则禁用下单/撤单） |
+| `VITE_FELIX_DEX_ADDR`/`VITE_FELIX_BASE_TOKEN_ADDR`/`VITE_FELIX_QUOTE_TOKEN_ADDR` | EIP-712 下单所需合约地址；**默认留空即自动从 `GET /api/trade/config` 读取**，仅在需要覆盖时才设置 |
 | `VITE_FELIX_TAKER_ADDR`/`VITE_FELIX_FEE_RATE` | 可选：resting taker 地址、费率（1e18 十进制串，默认 0） |
 
 </details>
@@ -488,7 +490,8 @@ MODE=run ./scripts/run-all.sh -yes      # 真实运行（需确认）
 | `/bots` · `/insights` · `/download` · `/register` | Bot / AI 洞察 / 下载 / 注册 |
 
 - 钱包：EIP-1193（MetaMask）+ 全应用共享 `WalletProvider`。
-- 交易：EIP-712 下单/撤单；中英双语。
+  - **登出 / 切换账户**：切换账户通过 `wallet_requestPermissions` 强制唤起 MetaMask 选号；登出即断开并清空本地会话。登录 token 与签发钱包地址绑定，`apiClient` 只发送与当前钱包一致的 token，切换账户不会串号。
+- 交易：EIP-712 下单/撤单；**签名所需的 DEX / Base / Quote / chainId 自动从后端 `GET /api/trade/config` 读取**（与验签器一致，可用 `VITE_FELIX_*` 覆盖）；中英双语。
 - `npm run dev` / `npm run build`（`tsc --noEmit && vite build`）。
 
 ---
