@@ -31,7 +31,7 @@ export function useAuthSession(): void {
   useEffect(() => {
     if (required !== true) return;
     if (wallet.status !== 'connected' || !wallet.address) return;
-    if (getToken()) return;
+    if (getToken(wallet.address)) return;
     if (busy.current) return;
     busy.current = true;
     const address = wallet.address;
@@ -41,7 +41,7 @@ export function useAuthSession(): void {
         const msg = loginMessage(toChecksumAddress(address), n.chain_id, n.nonce, n.issued_at);
         const signature = await wallet.signMessage(msg);
         const res = await login(address, n.nonce, signature);
-        setToken(res.token);
+        setToken(res.token, address);
         // 让后续所有读取在带 token 的情况下重新拉取一次。
         window.location.reload();
       } catch (err) {

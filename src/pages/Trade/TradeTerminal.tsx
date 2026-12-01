@@ -1,12 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
 import { useCancelOrder, useFills, useMargin, useMarkPrice, useOrderBook, useOrders } from '../../hooks/useTradeData';
 import { useAccount } from '../../hooks/usePortfolio';
 import { useSharedWallet as useWallet } from '../../hooks/walletContext';
-import { CHAIN_ID, DEFAULT_LEVERAGE, loadTradeConfig, ORDER_PRICE_MAX_1E8, ORDER_PRICE_MIN_1E8 } from '../../config/trade';
+import { CHAIN_ID, DEFAULT_LEVERAGE, loadTradeConfig, ORDER_PRICE_MAX_1E8, ORDER_PRICE_MIN_1E8, tradeConfigFromBackend, type TradeConfig } from '../../config/trade';
 import { createOrderMessage, makeCancelTypedData, makeOrderTypedData, newOrderId, orderExpiry, parseFixed8, randomNonce } from '../../services/eip712';
-import { placeOrder, type TimeInForce } from '../../services/tradeApi';
+import { fetchTradeConfig, placeOrder, type TimeInForce } from '../../services/tradeApi';
 import { formatFixed8 } from '../../services/units';
 import { useI18n } from '../../i18n';
 import styles from './tradeTerminal.module.css';
@@ -29,7 +29,20 @@ function usd18(value: string | bigint): string {
 export function TradeTerminal() {
   const { t } = useI18n();
   const wallet = useWallet();
-  const config = useMemo(() => loadTradeConfig(), []);
+  // 交易合约身份优先用构建期环境变量；未配置时从后端 /api/trade/config 自动读取，
+  // 避免「交易配置缺失」导致下单/撤单不可用（后端 config.yaml 已有全部地址）。
+  const envConfig = useMemo(() => loadTradeConfig(), []);
+  const [config, setConfig] = useState<TradeConfig | null>(envConfig);
+  const [configLoading, setConfigLoading] = useState(!envConfig);
+  useEffect(() => {
+    if (envConfig) return;
+    let alive = true;
+    fetchTradeConfig()
+      .then((raw) => { if (alive) setConfig(tradeConfigFromBackend(raw)); })
+      .catch(() => { if (alive) setConfig(null); })
+      .finally(() => { if (alive) setConfigLoading(false); });
+    return () => { alive = false; };
+  }, [envConfig]);
   const book = useOrderBook();
   const margin = useMargin();
   const account = useAccount(wallet.address);
@@ -220,7 +233,7 @@ export function TradeTerminal() {
               {wallet.status === 'unavailable' ? t('trade.noWallet') : wallet.status === 'connecting' ? t('trade.connecting') : t('nav.connectWallet')}
             </Button>
           )}
-          {!config && <p className={styles.warning}>{t('trade.tradeConfigMissing')}</p>}
+          {!config && !configLoading && <p className={styles.warning}>{t('trade.tradeConfigMissing')}</p>}
           <p className={styles.subtle}>{t('trade.signNote')}</p>
         </Card>
       </div>

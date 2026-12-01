@@ -1,6 +1,5 @@
 import { keccak_256 } from '@noble/hashes/sha3.js';
 import {
-  CHAIN_ID,
   EIP712_CANCEL_TYPES,
   EIP712_DOMAIN,
   EIP712_ORDER_TYPES,
@@ -28,7 +27,7 @@ export type SignedOrderFields = {
 
 export function makeOrderTypedData(config: TradeConfig, message: SignedOrderFields): TypedDataPayload {
   return {
-    domain: { ...EIP712_DOMAIN, chainId: CHAIN_ID, verifyingContract: config.verifyingContract },
+    domain: { ...EIP712_DOMAIN, chainId: config.chainId, verifyingContract: config.verifyingContract },
     types: { EIP712Domain: [
       { name: 'name', type: 'string' }, { name: 'version', type: 'string' },
       { name: 'chainId', type: 'uint256' }, { name: 'verifyingContract', type: 'address' },
@@ -47,7 +46,7 @@ export function makeCancelTypedData(
 ): TypedDataPayload {
   const orderIdHash = `0x${Array.from(keccak_256(new TextEncoder().encode(orderId)), (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
   return {
-    domain: { ...EIP712_DOMAIN, chainId: CHAIN_ID, verifyingContract: config.verifyingContract },
+    domain: { ...EIP712_DOMAIN, chainId: config.chainId, verifyingContract: config.verifyingContract },
     types: { EIP712Domain: [
       { name: 'name', type: 'string' }, { name: 'version', type: 'string' },
       { name: 'chainId', type: 'uint256' }, { name: 'verifyingContract', type: 'address' },

@@ -203,6 +203,20 @@ export async function fetchPrice(signal?: AbortSignal): Promise<PriceResponse> {
   return getJson<PriceResponse>(API_ROUTES.price, signal);
 }
 
+/** BTC-PERP 下单签名所需的链上身份（GET /api/trade/config，来自后端部署配置）。 */
+export interface TradeConfigResponse {
+  chain_id: number;
+  verifying_contract: string;
+  base_token: string;
+  quote_token: string;
+  taker: string;
+  fee_rate: string;
+}
+
+export async function fetchTradeConfig(signal?: AbortSignal): Promise<TradeConfigResponse> {
+  return getJson<TradeConfigResponse>(API_ROUTES.tradeConfig, signal);
+}
+
 export async function fetchOrder(id: string, user: string, signal?: AbortSignal): Promise<OrderView> {
   const query = new URLSearchParams({ user });
   return getJson<OrderView>(`${API_ROUTES.orders}/${encodeURIComponent(id)}?${query}`, signal);

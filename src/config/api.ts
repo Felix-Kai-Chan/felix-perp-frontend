@@ -16,6 +16,8 @@ export const API_BASE = RAW_BASE.trim().replace(/\/+$/, '');
 
 export const API_ROUTES = {
   price: '/api/price',
+  // BTC-PERP 下单 EIP-712 签名所需的链上身份（自动读取，替代构建期 VITE_ 环境变量）。
+  tradeConfig: '/api/trade/config',
   margin: '/api/margin',
   depth: '/api/depth',
   orders: '/api/orders',

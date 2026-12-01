@@ -3,8 +3,9 @@
  *
  * 下单与撤单都需要 EIP-712 签名，签名载荷必须包含链上 DEX 的合约地址、
  * 代币地址与链 ID，且必须与后端签名验证（pkg/auth + pkg/signing）完全一致。
- * 这些值由后端运维配置（DEX_ADDR / USDT_ADDR / CHAIN_ID 等环境变量），
- * 前端仅通过 Vite 环境变量读取，绝不在前端自行编造合约地址。
+ * 这些值默认由前端通过 GET /api/trade/config 自动读取后端 config.yaml 的 dex 段，
+ * 确保与验签器完全一致；仅当显式设置 VITE_FELIX_* 环境变量时才覆盖后端。
+ * 前端绝不在前端自行编造合约地址。
  *
  * 缺少任何一项合约地址时，下单与撤单不可用，页面会展示不可用状态。
  */
@@ -89,5 +90,30 @@ export function loadTradeConfig(): TradeConfig | null {
     quoteToken,
     taker,
     feeRate,
+  };
+}
+
+/// 把后端 GET /api/trade/config 的响应映射为 TradeConfig。
+/// verifying_contract / base / quote 缺一不可，否则返回 null（下单/撤单不可用）。
+/// 这些值来自后端部署配置，保证与实际验签器完全一致。
+export function tradeConfigFromBackend(raw: {
+  chain_id?: number;
+  verifying_contract?: string;
+  base_token?: string;
+  quote_token?: string;
+  taker?: string;
+  fee_rate?: string;
+}): TradeConfig | null {
+  const verifyingContract = (raw.verifying_contract ?? "").trim();
+  const baseToken = (raw.base_token ?? "").trim();
+  const quoteToken = (raw.quote_token ?? "").trim();
+  if (!verifyingContract || !baseToken || !quoteToken) return null;
+  return {
+    chainId: raw.chain_id && raw.chain_id > 0 ? raw.chain_id : CHAIN_ID,
+    verifyingContract,
+    baseToken,
+    quoteToken,
+    taker: (raw.taker ?? "").trim() || verifyingContract,
+    feeRate: (raw.fee_rate ?? "").trim() || "0",
   };
 }

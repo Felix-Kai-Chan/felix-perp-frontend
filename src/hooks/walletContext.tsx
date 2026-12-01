@@ -1,15 +1,17 @@
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, type ReactNode } from 'react';
 
 import { useWallet, type WalletState } from './useWallet';
+import { setCurrentWalletAddress } from '../services/authToken';
 
-/**
- * 全局钱包上下文：整个应用只创建一份 useWallet 实例，
- * 导航栏与各页面共享同一份连接状态，避免多实例导致"某处已连、某处未连"的不同步。
- */
+/** 全局钱包上下文：只创建一份 useWallet，导航/各页面共享，避免多实例不同步。 */
 const WalletCtx = createContext<WalletState | null>(null);
 
 export function WalletProvider({ children }: { children: ReactNode }) {
   const wallet = useWallet();
+  // 同步当前地址给 apiClient：token 仅在与当前钱包一致时才发送，切换账户不串号。
+  useEffect(() => {
+    setCurrentWalletAddress(wallet.address);
+  }, [wallet.address]);
   return <WalletCtx.Provider value={wallet}>{children}</WalletCtx.Provider>;
 }
 

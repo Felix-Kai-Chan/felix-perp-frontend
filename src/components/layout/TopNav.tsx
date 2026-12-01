@@ -91,9 +91,14 @@ export function TopNav() {
             {wallet.status === 'unavailable' ? t('portfolio.noWallet') : walletLabel}
           </Button>
           {wallet.address && (
-            <Button size="sm" variant="ghost" className={styles.logoutButton} onClick={onLogout} title={t('nav.logout')}>
-              {t('nav.logout')}
-            </Button>
+            <>
+              <Button size="sm" variant="ghost" onClick={() => void wallet.switchAccount()} title="切换账户">
+                切换账户
+              </Button>
+              <Button size="sm" variant="ghost" className={styles.logoutButton} onClick={onLogout} title={t('nav.logout')}>
+                {t('nav.logout')}
+              </Button>
+            </>
           )}
           <button
             type="button"
@@ -135,9 +140,14 @@ export function TopNav() {
               {wallet.status === 'unavailable' ? t('portfolio.noWallet') : walletLabel}
             </Button>
             {wallet.address && (
-              <Button size="sm" variant="ghost" onClick={onLogout} title={t('nav.logout')}>
-                {t('nav.logout')}
-              </Button>
+              <>
+                <Button size="sm" variant="ghost" onClick={() => void wallet.switchAccount()} title="切换账户">
+                  切换账户
+                </Button>
+                <Button size="sm" variant="ghost" onClick={onLogout} title={t('nav.logout')}>
+                  {t('nav.logout')}
+                </Button>
+              </>
             )}
           </div>
         </div>

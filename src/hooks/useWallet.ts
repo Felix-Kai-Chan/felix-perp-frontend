@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { CHAIN_ID } from '../config/trade';
+import { clearToken } from '../services/authToken';
 
 interface Eip1193Provider {
   request: (args: { method: string; params?: unknown[] | Record<string, unknown> }) => Promise<unknown>;
@@ -32,6 +33,7 @@ export interface WalletState {
   hasProvider: boolean;
   connect: () => Promise<void>;
   disconnect: () => Promise<void>;
+  switchAccount: () => Promise<void>;
   signTypedData: (payload: TypedDataPayload) => Promise<string>;
   signMessage: (message: string) => Promise<string>;
 }
@@ -187,6 +189,7 @@ export function useWallet(): WalletState {
     chainIdRef.current = null;
     setAddress(null);
     setChainId(null);
+    clearToken();
     setStatus('disconnected');
     setError(null);
   }, []);
@@ -227,5 +230,33 @@ export function useWallet(): WalletState {
     return signature;
   }, []);
 
-  return { status, address, chainId, error, hasProvider, connect, disconnect, signTypedData, signMessage };
+  const switchAccount = useCallback(async (): Promise<void> => {
+    const provider = getProvider();
+    if (!provider) {
+      setStatus('unavailable');
+      setError('wallet provider not installed');
+      return;
+    }
+    setError(null);
+    try {
+      // 强制打开 MetaMask 账户选择器（即使已连接也可换号）。
+      await provider.request({ method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }] });
+      const raw = await provider.request({ method: 'eth_accounts' });
+      const accounts = Array.isArray(raw) ? raw : [];
+      if (accounts.length === 0) {
+        addressRef.current = null;
+        setAddress(null);
+        setStatus('disconnected');
+        return;
+      }
+      const chainRaw = await provider.request({ method: 'eth_chainId' });
+      applyChain(toChainId(chainRaw));
+      applyAccount(String(accounts[0]));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!/denied|reject|cancel/i.test(msg)) setError(msg);
+    }
+  }, [applyAccount, applyChain]);
+
+  return { status, address, chainId, error, hasProvider, connect, disconnect, switchAccount, signTypedData, signMessage };
 }
