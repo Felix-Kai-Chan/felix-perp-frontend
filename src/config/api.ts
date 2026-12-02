@@ -9,10 +9,29 @@
  *
  * `VITE_FELIX_API_BASE` still allows pointing at an explicit absolute base URL
  * (for example an isolated staging host); leave it empty to use same-origin.
+ *
+ * Multi-endpoint failover:
+ *   VITE_FELIX_API_BASE      primary
+ *   VITE_FELIX_API_BASE_2    fallback #1 (used when primary is unreachable / reconnecting)
+ *   VITE_FELIX_API_BASE_3    fallback #2
+ * The active endpoint is persisted in localStorage (`felix.api.base`) and all
+ * `/api/*` HTTP traffic auto-fails over to the next healthy endpoint on
+ * network error, timeout, or 5xx, then sticks to the one that works.
  */
 const RAW_BASE = (import.meta.env.VITE_FELIX_API_BASE as string | undefined) ?? '';
+const RAW_BASE_2 = (import.meta.env.VITE_FELIX_API_BASE_2 as string | undefined) ?? '';
+const RAW_BASE_3 = (import.meta.env.VITE_FELIX_API_BASE_3 as string | undefined) ?? '';
 
-export const API_BASE = RAW_BASE.trim().replace(/\/+$/, '');
+function normalize(u: string): string {
+  return u.trim().replace(/\/+$/, '');
+}
+
+export const API_BASE = normalize(RAW_BASE);
+
+const API_BASES_RAW = [RAW_BASE, RAW_BASE_2, RAW_BASE_3].map(normalize).filter(Boolean);
+
+/** Ordered candidate backends. Always non-empty (at least same-origin ""). */
+export const API_BASES: readonly string[] = API_BASES_RAW.length ? API_BASES_RAW : [''];
 
 export const API_ROUTES = {
   price: '/api/price',
@@ -29,4 +48,6 @@ export const API_ROUTES = {
   markets: '/api/markets',
   settlements: '/api/settlements',
   relayer: '/api/relayer',
+  bots: '/api/bots',
 } as const;
+

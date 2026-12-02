@@ -1,8 +1,8 @@
 import { BotConfig, BotConfigPatch } from '../config/bots';
-import { API_BASE } from '../config/api';
+import { fetchWithFailover } from './apiClient';
 
 async function request(path: string, opts: RequestInit = {}): Promise<Response> {
-  const res = await fetch(`${API_BASE}${path}`, {
+  const res = await fetchWithFailover(path, {
     headers: { 'Content-Type': 'application/json', ...opts.headers },
     ...opts,
   });

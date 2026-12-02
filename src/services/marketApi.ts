@@ -1,13 +1,15 @@
-import { API_BASE, API_ROUTES } from '../config/api';
+import { API_ROUTES } from '../config/api';
 import { BINANCE_SYMBOL_BY_MARKET } from '../config/markets';
+import { fetchJson } from './apiClient';
 
 /**
  * Read-only market data client (Stage 3).
  *
  * Every call here is display-only: nothing in this module touches orders,
- * margin, funding or the on-chain mark price.
+ * margin, funding or the on-chain mark price. All requests go through the
+ * shared failover client (see apiClient), so a stale API backend is
+ * automatically retried against the next configured endpoint.
  */
-
 export type MarketType = 'crypto' | 'stocks' | 'index';
 
 export interface MarketQuote {
@@ -105,30 +107,9 @@ const MARKET_ROUTES = {
     `${API_ROUTES.markets}/${encodeURIComponent(symbol)}/candles?interval=${encodeURIComponent(interval)}&limit=${limit}`,
 };
 
-async function getJson<T>(path: string, signal?: AbortSignal, timeoutMs = 15_000): Promise<T> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  const onAbort = () => controller.abort();
-  if (signal) {
-    if (signal.aborted) {
-      controller.abort();
-    } else {
-      signal.addEventListener('abort', onAbort);
-    }
-  }
-  try {
-    const response = await fetch(`${API_BASE}${path}`, {
-      headers: { Accept: 'application/json' },
-      signal: controller.signal,
-    });
-    if (!response.ok) {
-      throw new Error(`market API ${path} failed with status ${response.status}`);
-    }
-    return (await response.json()) as T;
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener('abort', onAbort);
-  }
+/** 带超时的 JSON GET；超时/网络错误会由 apiClient 自动切到下一个 API 端点。 */
+export async function getJson<T>(path: string, signal?: AbortSignal, timeoutMs = 15_000): Promise<T> {
+  return fetchJson<T>(path, { signal, timeoutMs });
 }
 
 export function fetchMarketList(type: MarketType | 'all', signal?: AbortSignal): Promise<MarketListResponse> {
@@ -245,3 +226,4 @@ export interface MarkPriceResponse {
 export async function fetchMarkPrice(signal?: AbortSignal): Promise<MarkPriceResponse> {
   return getJson<MarkPriceResponse>(API_ROUTES.price, signal, 8_000);
 }
+

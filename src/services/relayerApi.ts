@@ -1,4 +1,4 @@
-import { API_BASE } from '../config/api';
+import { fetchWithFailover } from './apiClient';
 
 export interface ContractAddrs {
   dex: string;
@@ -36,7 +36,7 @@ export interface SettlementJob {
 }
 
 async function getJson<T>(path: string): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, { headers: { 'Content-Type': 'application/json' } });
+  const res = await fetchWithFailover(path, { headers: { 'Content-Type': 'application/json' } });
   if (!res.ok) throw new Error(`${path} -> ${res.status}`);
   return (await res.json()) as T;
 }

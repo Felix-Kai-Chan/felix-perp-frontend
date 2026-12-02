@@ -1,4 +1,5 @@
 import type { Candle, RealtimeTicker } from './marketApi';
+import { getActiveBase } from './apiEndpoint';
 
 export type TickerData = RealtimeTicker;
 
@@ -16,13 +17,10 @@ export type TickerData = RealtimeTicker;
 const WS_PATH = '/ws/market';
 
 function toWsUrl(): string {
-  const base = (import.meta.env.VITE_FELIX_API_BASE as string | undefined) ?? '';
-  if (base) {
-    const host = base.replace(/^https?:\/\//, '').replace(/\/+$/, '');
-    return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${host}${WS_PATH}`;
-  }
+  const base = getActiveBase();
+  const host = base ? base.replace(/^https?:\/\//, '').replace(/\/+$/, '') : location.host;
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${proto}//${location.host}${WS_PATH}`;
+  return `${proto}//${host}${WS_PATH}`;
 }
 
 export interface KlineMessage {
@@ -148,6 +146,7 @@ export class MarketWS {
     if (this.closing) {
       return;
     }
+    this.url = toWsUrl();
     const socket = new WebSocket(this.url);
     this.ws = socket;
     socket.binaryType = 'arraybuffer';
