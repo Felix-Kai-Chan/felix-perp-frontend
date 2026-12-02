@@ -489,6 +489,7 @@ MODE=run ./scripts/run-all.sh -yes      # real run (requires confirmation)
 - Wallet: EIP-1193 (MetaMask) + one shared `WalletProvider` app-wide.
   - **Logout / switch account**: switching opens the MetaMask account picker via `wallet_requestPermissions`; logout disconnects and clears the local session. The auth token is bound to the signing wallet address and `apiClient` only sends a token matching the current wallet, so switching accounts never reuses a stale session.
 - Trading: EIP-712 place/cancel; the DEX / base / quote addresses and chainId needed for signing are **auto-loaded from the backend `GET /api/trade/config`** (matches the verifier; override with `VITE_FELIX_*`); bilingual (zh/en).
+- **Multi-endpoint API failover**: configure `VITE_FELIX_API_BASE` / `_2` / `_3` for primary/fallback backends. HTTP requests automatically fail over to the next healthy endpoint on network error, timeout, or 5xx, and stay on the one that works; WS market data reconnects to the same active endpoint.
 - `npm run dev` / `npm run build` (`tsc --noEmit && vite build`).
 
 ---

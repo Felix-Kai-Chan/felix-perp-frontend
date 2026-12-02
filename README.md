@@ -492,6 +492,7 @@ MODE=run ./scripts/run-all.sh -yes      # 真实运行（需确认）
 - 钱包：EIP-1193（MetaMask）+ 全应用共享 `WalletProvider`。
   - **登出 / 切换账户**：切换账户通过 `wallet_requestPermissions` 强制唤起 MetaMask 选号；登出即断开并清空本地会话。登录 token 与签发钱包地址绑定，`apiClient` 只发送与当前钱包一致的 token，切换账户不会串号。
 - 交易：EIP-712 下单/撤单；**签名所需的 DEX / Base / Quote / chainId 自动从后端 `GET /api/trade/config` 读取**（与验签器一致，可用 `VITE_FELIX_*` 覆盖）；中英双语。
+- **多 API 端点自动切换**：通过 `VITE_FELIX_API_BASE` / `_2` / `_3` 配置主从后端。HTTP 请求遇到网络错误、超时或 5xx 时自动跳到下一个可用端点，成功后粘性沿用；WS 行情也会跟随当前活跃端点重连。
 - `npm run dev` / `npm run build`（`tsc --noEmit && vite build`）。
 
 ---
