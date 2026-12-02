@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Badge } from '../../components/common/Badge';
 import { Card } from '../../components/common/Card';
 import { PageHeader } from '../../components/common/PageHeader';
+import { formatFixed8 } from '../../services/units';
 import {
   getRelayerInfo,
   listSettlements,
@@ -167,8 +168,8 @@ export default function RelayerPage() {
                     )}
                   </td>
                   <td style={{ padding: '8px 10px' }}>{j.block_number ?? '—'}</td>
-                  <td style={{ padding: '8px 10px' }}>{j.price}</td>
-                  <td style={{ padding: '8px 10px' }}>{j.qty}</td>
+                  <td style={{ padding: '8px 10px' }}>{formatFixed8(j.price)}</td>
+                  <td style={{ padding: '8px 10px' }}>{formatFixed8(j.qty, 4)}</td>
                   <td style={{ padding: '8px 10px', opacity: 0.75 }}>{j.updated_at}</td>
                 </tr>
               ))}
