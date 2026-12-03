@@ -158,6 +158,32 @@ flowchart LR
 - 中英双语（`i18n`），交易终端深色主题。
 - **链上批量结算**：多笔成交打包进同一条链上 `settle` tx（合约原生支持数组）；前端 `/api/settlements` 可见同一 `tx_hash` 对应多条 fill；Relayer 单实例 nonce 串行，广播阶段失败置 RETRY 并结束本轮；合约 `fillUsed` + indexer 对账保证幂等、不重复结算、不丢失。
 
+#### 💹 链上 Keeper Bot（新增 3 个）与盈利可视化
+
+本次新增 **3 个链上维护 Bot**（与刷单用的 W/X/Y/Z 不同，它们直接读写链上清算/结算）：
+
+| Bot | 钱包地址 | 启动脚本 | 模式 | 职责 |
+| :--- | :--- | :--- | :--- | :--- |
+| **Keeper-Bot-1** | `0xe6Cd137EE3590cEA218Ff950b6521436da9a58a4` | `scripts/run-keeper-1.sh` | liquidate + settleFunding | 主清算实例；该地址即链上已授权的 `escapeKeeper` |
+| **Keeper-Bot-2** | `0x7255883c2e88A8bfed8161426335C510bb93A951` | `scripts/run-keeper-2.sh` | liquidate + settleFunding | 备用清算实例；共用 escapeKeeper 签名 |
+| **SettleFunding-Bot** | `0x6eB2Facd4B15d8a7eb1CB99B71556E06bBe041A3` | `scripts/run-settlefunding.sh` | settleFunding | 定时为持仓用户结算资金费率 |
+
+- **共享 nonce 锁**：三个 keeper 共用同一 `escapeKeeper` 私钥，`_keeper_lock.sh` 用原子 `mkdir` 锁串行化；抢不到锁会**排队等待**（不崩溃），持有者退出后自动清理陈旧锁接手；单轮内链上调用失败用 `|| true` 兜底，不会中断循环。
+- **运行方式**：`ONCE=1 ./scripts/run-keeper-1.sh` 跑一轮；去掉 `ONCE=1` 常驻循环（默认 15s）；`INTERVAL`、`MODE=liquidate|settlefunding|both` 可调；需 `PRICE_SIGNER_PRIVATE_KEY`。
+- **前端页面** `/keepers`（导航「链上清算 Bot」）：三个 bot 并排卡片（比例对齐 `/bots` 的 W/X/Y/Z）＋「盈利」行 ＋ 最近清算流水表。
+- **收益口径**：仅统计合约 `Liquidated` 事件的 `keeperReward`，按交易发送者（`tx.from`，即 escapeKeeper 地址）聚合；`FundingSettled.payment` 是用户间资金费转账，**不计入**。
+- **归属限制**：三个 keeper 共用同一 escapeKeeper 私钥，链上只能按该地址整体统计，无法拆分到单个 bot。
+- **后端接口**：`GET /api/keepers/summary`（汇总）与 `GET /api/keepers/liquidated`（流水），只读、opt-in（`KEEPER_PROFIT_ENABLE=1`）。
+- **稳定性升级**：后台每 30s 扫链写入 **Redis** 缓存（TTL 5 分钟），API 请求只读缓存、不碰 RPC；分块并发扫描 + 429 重试；前端对暂时性错误（429/503/超时）显示“链上节点繁忙，自动重试中…”，仅真正配置错误才报红条。
+- **环境变量**：`KEEPER_PROFIT_ENABLE`、`KEEPER_START_BLOCK`、`KEEPER_MAX_BLOCKS`、`KEEPER_LOG_CHUNK`、`KEEPER_RPC_URL`；已写入 `ops/start_sepolia_stack.sh` 与 `scripts/felix_fix_api.sh`，`./dev start --network sepolia` 自动启用。
+
+> **本次升级要点（TL;DR）**
+> 1. 新增 3 个链上 Keeper Bot（清算×2 + 资金费结算×1）及对应启动/锁脚本。
+> 2. 新增 `/keepers` 页面与导航项，展示各 keeper 累计收益与清算流水。
+> 3. 新增后端 `/api/keepers/summary`、`/api/keepers/liquidated`（只读、opt-in）。
+> 4. 新增 **Redis 缓存 + 30s 后台刷新**，请求路径不再碰 RPC，基本消除 RPC 限流导致的 503。
+> 5. 链上扫描改为**分块并发 + 429 重试**；前端对临时错误优雅降级。
+
 ---
 
 ## 🗂️ 仓库结构
@@ -176,7 +202,7 @@ felix-perp-core/
 ├── felix-perp-marketdata/    # Go 行情聚合（:8090）
 ├── felix-perp-settler/       # Go 链上结算提交器
 ├── felix-perp-price-service/ # Go 价格服务
-├── felix-perp-bots/          # Go 交易 Bot（W/X/Y/Z）
+├── felix-perp-bots/          # Go Bot：刷单 W/X/Y/Z + 链上 Keeper×3
 └── felix-perp-frontend/      # React/Vite 前端
 ```
 
@@ -329,6 +355,7 @@ Base：同源 `/api`（开发经 Vite 代理到 `:8082`）。USDT 金额为 **1e
 | `GET` | `/api/markets` · `/api/markets/status` | 行情列表 / 数据源状态 |
 | `GET` | `/api/markets/{symbol}/ticker` · `/candles` | 单标的 ticker / K 线 |
 | `GET` | `/api/bots` · `/api/bots/{id}` · `PUT /api/bots/{id}` | Bot 配置读取/更新 |
+| `GET` | `/api/keepers/summary` · `/api/keepers/liquidated` | Keeper 链上收益聚合 / 清算流水（只读；需 `KEEPER_PROFIT_ENABLE=1`，否则 503） |
 | `GET` | `/api/auth/status` | 读接口是否需要鉴权（`{required}`） |
 | `POST` | `/api/auth/nonce` | 获取一次性 nonce（含 `issued_at`、`chain_id`） |
 | `POST` | `/api/auth/login` | 钱包签名换短期 token（`{token,address,expires_at}`） |
@@ -477,6 +504,22 @@ go run ./cmd/bot -config config/.env.bot-w -mode check -probe-rpc -probe-api
 MODE=run ./scripts/run-all.sh -yes      # 真实运行（需确认）
 ```
 
+### ⛓️ 链上 Keeper Bot（新增 3 个）
+
+除 W/X/Y/Z 刷单 Bot 外，新增 3 个**链上维护 Bot**，用于清算与资金费率结算（详见上文「💹 链上 Keeper Bot」表格）：
+
+```bash
+# 单轮试运行（推荐先这样验证）
+ONCE=1 PRICE_SIGNER_PRIVATE_KEY=0x... ./scripts/run-keeper-1.sh
+# 常驻循环（默认 15s；去掉 ONCE=1）
+PRICE_SIGNER_PRIVATE_KEY=0x... ./scripts/run-keeper-1.sh
+# 只做资金费结算
+./scripts/run-settlefunding.sh
+```
+
+- 三者共用 `escapeKeeper` 私钥，由 `_keeper_lock.sh` 串行化，**并行启动不会崩**（后来者排队，前一个退出后自动接手）。
+- 若未设置 `PRICE_SIGNER_PRIVATE_KEY` 会主动 `exit 2`；单轮链上失败不影响循环继续。
+
 ---
 
 ## 🖥️ 前端（`felix-perp-frontend`）
@@ -487,7 +530,9 @@ MODE=run ./scripts/run-all.sh -yes      # 真实运行（需确认）
 | `/markets` · `/stocks` | 行情（加密 / 美股，只读） |
 | `/trade` | BTC-PERP 交易终端（深色主题） |
 | `/portfolio` | 账户资产（余额/保证金/盈亏/持仓/委托/历史订单/成交/充值/流水） |
-| `/bots` · `/insights` · `/download` · `/register` | Bot / AI 洞察 / 下载 / 注册 |
+| `/bots` · `/bots/account` | Bot 管理 / Bot 账户驾驶舱（W/X/Y/Z） |
+| `/keepers` | 链上 Keeper Bot 盈利看板（清算/资金费，新增） |
+| `/insights` · `/download` · `/register` | AI 洞察 / 下载 / 注册 |
 
 - 钱包：EIP-1193（MetaMask）+ 全应用共享 `WalletProvider`。
   - **登出 / 切换账户**：切换账户通过 `wallet_requestPermissions` 强制唤起 MetaMask 选号；登出即断开并清空本地会话。登录 token 与签发钱包地址绑定，`apiClient` 只发送与当前钱包一致的 token，切换账户不会串号。

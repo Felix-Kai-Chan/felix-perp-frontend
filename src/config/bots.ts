@@ -244,3 +244,81 @@ export const EMPTY_DRAFTS: Record<'BUY' | 'SELL', TriggerDraft> = {
   BUY: emptyTriggerDraft('BUY'),
   SELL: emptyTriggerDraft('SELL'),
 };
+
+
+/* ---------------------------------------------------------------- *
+ * 链上维护 Bot（Keeper / SettleFunding）——独立于 W/X/Y/Z 交易 Bot。
+ *
+ * 边界说明：
+ *   - 这 3 个 Bot 不是交易 Bot，没有触发器/阈值配置，因此不进入后端
+ *     /api/bots（该接口只管理 W/X/Y/Z）。前端以静态卡片展示其身份与
+ *     链上角色，运行状态以本地脚本日志为准，前端不做伪造。
+ *   - 钱包地址为公开链上地址；私钥仅存在于本地 config/.env.bot-*。
+ * ---------------------------------------------------------------- */
+
+export const KEEPER_BOT_IDS = ['liquidation-1', 'liquidation-2', 'settlefunding'] as const;
+export type KeeperBotId = (typeof KEEPER_BOT_IDS)[number];
+
+export interface KeeperBotIdentity {
+  id: KeeperBotId;
+  name: string;
+  network: string;
+  symbol: string;
+  wallet: string;
+  /** 该 Bot 的职责（中/英）。 */
+  roleZh: string;
+  roleEn: string;
+  /** 链上调用清算/结算所用的权限角色。 */
+  onchainRoleZh: string;
+  onchainRoleEn: string;
+  /** 本地启动脚本（相对 felix-perp-bots）。 */
+  script: string;
+  /** 该 Bot 会发送的链上合约方法。 */
+  contractCalls: string[];
+}
+
+export const KEEPER_BOT_IDENTITIES: Record<KeeperBotId, KeeperBotIdentity> = {
+  'liquidation-1': {
+    id: 'liquidation-1',
+    name: 'Keeper-Bot-1',
+    network: 'Sepolia',
+    symbol: 'BTC-PERP',
+    wallet: '0xe6Cd137EE3590cEA218Ff950b6521436da9a58a4',
+    roleZh: '扫描可清算仓位并调用 escapeLiquidate；可结算资金费率',
+    roleEn: 'Scans liquidatable positions and calls escapeLiquidate; settles funding',
+    onchainRoleZh: 'escapeKeeper（合约已授权）',
+    onchainRoleEn: 'escapeKeeper (authorized on-chain)',
+    script: 'scripts/run-keeper-1.sh',
+    contractCalls: ['escapeLiquidate(user, base, priceData)', 'settleFunding(user, base)'],
+  },
+  'liquidation-2': {
+    id: 'liquidation-2',
+    name: 'Keeper-Bot-2',
+    network: 'Sepolia',
+    symbol: 'BTC-PERP',
+    wallet: '0x7255883c2e88A8bfed8161426335C510bb93A951',
+    roleZh: '清算 Keeper 备用实例；与 Bot-1 共用 escapeKeeper 签名，靠共享 nonce 锁串行',
+    roleEn: 'Backup liquidation keeper; shares escapeKeeper signer with Bot-1, serialized by shared nonce lock',
+    onchainRoleZh: '借用 escapeKeeper（0xe6Cd…）签名',
+    onchainRoleEn: 'Signs via escapeKeeper (0xe6Cd…)',
+    script: 'scripts/run-keeper-2.sh',
+    contractCalls: ['escapeLiquidate(user, base, priceData)', 'settleFunding(user, base)'],
+  },
+  settlefunding: {
+    id: 'settlefunding',
+    name: 'SettleFunding-Bot',
+    network: 'Sepolia',
+    symbol: 'BTC-PERP',
+    wallet: '0x6eB2Facd4B15d8a7eb1CB99B71556E06bBe041A3',
+    roleZh: '定时调用 settleFunding 为持仓用户结算资金费率',
+    roleEn: 'Periodically calls settleFunding to settle funding for position holders',
+    onchainRoleZh: '借用 escapeKeeper（0xe6Cd…）签名',
+    onchainRoleEn: 'Signs via escapeKeeper (0xe6Cd…)',
+    script: 'scripts/run-settlefunding.sh',
+    contractCalls: ['settleFunding(user, base)'],
+  },
+};
+
+export function keeperCallsLabel(b: KeeperBotIdentity): string {
+  return b.contractCalls.join('  ·  ');
+}

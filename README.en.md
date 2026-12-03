@@ -155,6 +155,32 @@ flowchart LR
 - Bilingual (zh/en), dark-theme trade terminal.
 - **On-chain batch settlement**: multiple fills packed into a single `settle` tx (contracts natively support arrays); frontend `/api/settlements` shows one `tx_hash` covering multiple fills; Relayer single-instance nonce serialization, broadcast failure marks RETRY and ends the cycle; contract `fillUsed` + indexer reconciliation guarantee idempotency, no double-settle, no lost fills.  
 
+#### 💹 On-chain Keeper Bots (3 new) & profit visualization
+
+This change adds **3 on-chain maintenance bots** (distinct from the W/X/Y/Z order-flow bots; these call liquidation/settlement on-chain):
+
+| Bot | Wallet | Script | Mode | Role |
+| :--- | :--- | :--- | :--- | :--- |
+| **Keeper-Bot-1** | `0xe6Cd137EE3590cEA218Ff950b6521436da9a58a4` | `scripts/run-keeper-1.sh` | liquidate + settleFunding | Primary liquidator; this address is the authorized on-chain `escapeKeeper` |
+| **Keeper-Bot-2** | `0x7255883c2e88A8bfed8161426335C510bb93A951` | `scripts/run-keeper-2.sh` | liquidate + settleFunding | Backup liquidator; shares the escapeKeeper signer |
+| **SettleFunding-Bot** | `0x6eB2Facd4B15d8a7eb1CB99B71556E06bBe041A3` | `scripts/run-settlefunding.sh` | settleFunding | Periodically settles funding for position holders |
+
+- **Shared nonce lock**: all three keepers share one `escapeKeeper` key; `_keeper_lock.sh` serializes them with an atomic `mkdir` lock. A second keeper **queues** (does not crash); stale locks are auto-cleaned when the holder exits; per-round on-chain failures use `|| true` so the loop keeps running.
+- **Run**: `ONCE=1 ./scripts/run-keeper-1.sh` for one round; drop `ONCE=1` to loop (default 15s); tune `INTERVAL` and `MODE=liquidate|settlefunding|both`; requires `PRICE_SIGNER_PRIVATE_KEY`.
+- **Frontend page** `/keepers` (nav "On-chain Keepers"): three bot cards (sized to match the W/X/Y/Z `/bots` grid) + a "Profit" row + a recent liquidation feed.
+- **Attribution**: counts only `keeperReward` from the contract `Liquidated` event, aggregated by tx sender (`tx.from`, the escapeKeeper address); `FundingSettled.payment` is user-to-user funding transfer and is **excluded**.
+- **Limitation**: all three keepers share one escapeKeeper key, so on-chain data can only be aggregated per address, not per bot.
+- **Backend**: `GET /api/keepers/summary` and `GET /api/keepers/liquidated`, read-only and opt-in (`KEEPER_PROFIT_ENABLE=1`).
+- **Stability upgrade**: a background job scans every 30s and writes to a **Redis** cache (5-min TTL); API requests read the cache and never hit the RPC node; chunked concurrent scanning with 429 retry; the frontend shows "Node busy, retrying…" for transient errors (429/503/timeout) and only shows a red error for real config issues.
+- **Env vars**: `KEEPER_PROFIT_ENABLE`, `KEEPER_START_BLOCK`, `KEEPER_MAX_BLOCKS`, `KEEPER_LOG_CHUNK`, `KEEPER_RPC_URL`; wired into `ops/start_sepolia_stack.sh` and `scripts/felix_fix_api.sh`, so `./dev start --network sepolia` enables it automatically.
+
+> **What's new (TL;DR)**
+> 1. 3 new on-chain Keeper Bots (2 liquidators + 1 funding settler) with launch/lock scripts.
+> 2. New `/keepers` page + nav item showing per-keeper cumulative reward and liquidation feed.
+> 3. New backend `/api/keepers/summary` and `/api/keepers/liquidated` (read-only, opt-in).
+> 4. **Redis cache + 30s background refresh**: request path never hits RPC, effectively eliminating RPC-throttling 503s.
+> 5. Chain scanning now uses **chunked concurrency + 429 retry**; frontend degrades gracefully on transient errors.
+
 ---
 
 ## 🗂️ Repository layout
@@ -173,7 +199,7 @@ felix-perp-core/
 ├── felix-perp-marketdata/    # Go market-data aggregator (:8090)
 ├── felix-perp-settler/       # Go on-chain settlement submitter
 ├── felix-perp-price-service/ # Go price service
-├── felix-perp-bots/          # Go trading bots (W/X/Y/Z)
+├── felix-perp-bots/          # Go bots: order-flow W/X/Y/Z + on-chain Keeper×3
 └── felix-perp-frontend/      # React/Vite frontend
 ```
 
@@ -326,6 +352,7 @@ Base: same-origin `/api` (proxied to `:8082` by Vite in dev). USDT amounts are *
 | `GET` | `/api/markets` · `/api/markets/status` | market list / data-source status |
 | `GET` | `/api/markets/{symbol}/ticker` · `/candles` | per-symbol ticker / candles |
 | `GET` | `/api/bots` · `/api/bots/{id}` · `PUT /api/bots/{id}` | bot config read/update |
+| `GET` | `/api/keepers/summary` · `/api/keepers/liquidated` | Keeper on-chain reward summary / liquidation feed (read-only; needs `KEEPER_PROFIT_ENABLE=1`, else 503) |
 | `GET` | `/api/auth/status` | whether read auth is required (`{required}`) |
 | `POST` | `/api/auth/nonce` | fetch a one-time nonce (with `issued_at`, `chain_id`) |
 | `POST` | `/api/auth/login` | exchange a wallet signature for a short-lived token (`{token,address,expires_at}`) |
@@ -474,6 +501,22 @@ go run ./cmd/bot -config config/.env.bot-w -mode check -probe-rpc -probe-api
 MODE=run ./scripts/run-all.sh -yes      # real run (requires confirmation)
 ```
 
+### ⛓️ On-chain Keeper Bots (3 new)
+
+Besides the W/X/Y/Z order-flow bots, there are now 3 **on-chain maintenance bots** for liquidation and funding settlement (see the "💹 On-chain Keeper Bots" table above):
+
+```bash
+# single round (recommended first smoke test)
+ONCE=1 PRICE_SIGNER_PRIVATE_KEY=0x... ./scripts/run-keeper-1.sh
+# continuous loop (default 15s; drop ONCE=1)
+PRICE_SIGNER_PRIVATE_KEY=0x... ./scripts/run-keeper-1.sh
+# funding settlement only
+./scripts/run-settlefunding.sh
+```
+
+- All three share the `escapeKeeper` key and are serialized by `_keeper_lock.sh`; running them in parallel **does not crash** (later ones queue, then take over when the holder exits).
+- Missing `PRICE_SIGNER_PRIVATE_KEY` makes the script `exit 2`; a failed on-chain call in a round does not stop the loop.
+
 ---
 
 ## 🖥️ Frontend (`felix-perp-frontend`)
@@ -484,7 +527,9 @@ MODE=run ./scripts/run-all.sh -yes      # real run (requires confirmation)
 | `/markets` · `/stocks` | Markets (crypto / stocks, read-only) |
 | `/trade` | BTC-PERP trade terminal (dark theme) |
 | `/portfolio` | Account assets (balance/margin/PnL/positions/orders/history/fills/deposits/ledger) |
-| `/bots` · `/insights` · `/download` · `/register` | Bots / AI insights / download / register |
+| `/bots` · `/bots/account` | Bots / Bot account cockpit (W/X/Y/Z) |
+| `/keepers` | On-chain Keeper profit board (liquidation/funding, new) |
+| `/insights` · `/download` · `/register` | AI insights / download / register |
 
 - Wallet: EIP-1193 (MetaMask) + one shared `WalletProvider` app-wide.
   - **Logout / switch account**: switching opens the MetaMask account picker via `wallet_requestPermissions`; logout disconnects and clears the local session. The auth token is bound to the signing wallet address and `apiClient` only sends a token matching the current wallet, so switching accounts never reuses a stale session.

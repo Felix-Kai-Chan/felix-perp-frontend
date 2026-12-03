@@ -14,6 +14,7 @@ const NAV_ITEMS = [
   { to: '/stocks', labelKey: 'nav.stocks', end: false },
   { to: '/trade', labelKey: 'nav.trade', end: false },
   { to: '/bots', labelKey: 'nav.bots', end: false },
+  { to: '/keepers', labelKey: 'nav.keepers', end: false },
   { to: '/relayer', labelKey: 'nav.relayer', end: false },
   { to: '/orders', labelKey: 'nav.orders', end: false },
   { to: '/bots/account', labelKey: 'nav.botsAccount', end: false },

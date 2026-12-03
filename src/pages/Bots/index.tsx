@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 
-import { BOT_IDS, BOT_IDENTITIES, BOT_ROLES, type BotConfig, type BotId } from '../../config/bots';
+import { BOT_IDS, BOT_IDENTITIES, BOT_ROLES, KEEPER_BOT_IDS, KEEPER_BOT_IDENTITIES, type BotConfig, type BotId } from '../../config/bots';
 import { listBotConfigs, updateBotConfig } from '../../services/botApi';
 import { Card } from '../../components/common/Card';
 import { PageHeader } from '../../components/common/PageHeader';
@@ -125,6 +125,53 @@ export default function BotsPage() {
           );
         })}
       </section>
+
+      {/* ---- 链上维护 Bot（独立于 W/X/Y-Z，不依赖 /api/bots）---- */}
+      <section className={styles.notice}>
+        <h3>链上维护 Bot（Keeper / SettleFunding）</h3>
+        <p>
+          3 个独立 Bot 用于 Sepolia 链上清算与资金费率结算，私钥与启动脚本仅存在于本地，前端仅做静态身份与链上角色展示；启停由操作人员在脚本层执行。
+        </p>
+      </section>
+
+      <section className={styles.botGrid}>
+        {KEEPER_BOT_IDS.map((id) => {
+          const kb = KEEPER_BOT_IDENTITIES[id];
+          const shortWallet = kb.wallet.slice(0, 6) + '…' + kb.wallet.slice(-4);
+          return (
+            <Card key={id} className={styles.botCard}>
+              <div className={styles.botHeader}>
+                <div className={styles.botIdentity}>
+                  <span className={styles.botName}>{kb.name}</span>
+                  <span className={styles.botSymbol}>{kb.symbol}</span>
+                </div>
+                <span className={styles.statusChip}>{lang === 'zh' ? '静态展示' : 'Static view'}</span>
+              </div>
+              <p className={styles.botRole}>{lang === 'zh' ? kb.roleZh : kb.roleEn}</p>
+              <dl className={styles.botMeta}>
+                <div className={styles.metaRow}>
+                  <dt>{lang === 'zh' ? '钱包' : 'Wallet'}</dt>
+                  <dd className={styles.mono}>{shortWallet}</dd>
+                </div>
+                <div className={styles.metaRow}>
+                  <dt>{lang === 'zh' ? '链上角色' : 'On-chain role'}</dt>
+                  <dd>{lang === 'zh' ? kb.onchainRoleZh : kb.onchainRoleEn}</dd>
+                </div>
+                <div className={styles.metaRow}>
+                  <dt>{lang === 'zh' ? '脚本' : 'Script'}</dt>
+                  <dd className={styles.mono}>{kb.script}</dd>
+                </div>
+              </dl>
+              <div className={styles.botActions}>
+                <a href={`https://sepolia.etherscan.io/address/${kb.wallet}`} target="_blank" rel="noopener noreferrer" className={styles.viewDetail}>
+                  在 Etherscan 查看 &rarr;
+                </a>
+              </div>
+            </Card>
+          );
+        })}
+      </section>
+
     </div>
   );
 }

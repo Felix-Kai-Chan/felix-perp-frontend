@@ -6,6 +6,7 @@ import { useAuthSession } from './hooks/useAuthSession';
 import DownloadPage from './pages/Download';
 import BotsPage from './pages/Bots';
 import BotDetailPage from './pages/Bots/BotDetail';
+import KeepersPage from './pages/Keepers';
 import HomePage from './pages/Home';
 import InsightsPage from './pages/Insights';
 import MarketsPage from './pages/Markets';
@@ -36,6 +37,7 @@ export default function App() {
         <Route path="trade" element={<TradePage />} />
         <Route path="bots" element={<BotsPage />} />
         <Route path="bots/:botId" element={<BotDetailPage />} />
+        <Route path="keepers" element={<KeepersPage />} />
         <Route path="relayer" element={<RelayerPage />} />
         <Route path="orders" element={<OrdersPage />} />
         <Route path="orders/:id" element={<OrderDetailPage />} />
