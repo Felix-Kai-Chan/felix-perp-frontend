@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { Badge } from '../../components/common/Badge';
+import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
 import { PageHeader } from '../../components/common/PageHeader';
 import { formatFixed8 } from '../../services/units';
@@ -47,25 +48,51 @@ export default function RelayerPage() {
   const [jobs, setJobs] = useState<SettlementJob[]>([]);
   const [err, setErr] = useState<string>('');
   const [loading, setLoading] = useState(true);
+  const [cursorStack, setCursorStack] = useState<string[]>(['']);
+  const [nextCursor, setNextCursor] = useState('');
+
+  const cursor = cursorStack[cursorStack.length - 1];
 
   const refresh = useCallback(async () => {
     try {
-      const [ri, sj] = await Promise.all([getRelayerInfo(), listSettlements(50)]);
+      const [ri, sj] = await Promise.all([getRelayerInfo(), listSettlements(50, cursor)]);
       setInfo(ri);
-      setJobs(sj);
+      setJobs(sj.settlements);
+      setNextCursor(sj.nextCursor);
       setErr('');
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [cursor]);
 
   useEffect(() => {
     void refresh();
     const id = setInterval(() => void refresh(), 5000);
     return () => clearInterval(id);
   }, [refresh]);
+
+  const [navBusy, setNavBusy] = useState(false);
+  const gotoFirst = useCallback(() => setCursorStack(['']), []);
+  const gotoLast = useCallback(async () => {
+    setNavBusy(true);
+    try {
+      let stack: string[] = [''];
+      let cur = '';
+      for (let i = 0; i < 5000; i += 1) {
+        const r = await listSettlements(50, cur);
+        if (!r.nextCursor) break;
+        stack = [...stack, r.nextCursor];
+        cur = r.nextCursor;
+      }
+      setCursorStack(stack);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setNavBusy(false);
+    }
+  }, []);
 
   const explorer = info?.explorer ?? 'https://sepolia.etherscan.io';
   const contracts = useMemo(() => {
@@ -127,7 +154,24 @@ export default function RelayerPage() {
         </div>
       </Card>
 
-      <h2 style={{ fontSize: 16, margin: '18px 0 8px' }}>最近结算（最新在前）</h2>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '18px 0 8px', flexWrap: 'wrap', gap: 8 }}>
+        <h2 style={{ fontSize: 16, margin: 0 }}>最近结算（最新在前）</h2>
+        <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <Button size="sm" variant="ghost" onClick={gotoFirst} disabled={cursorStack.length <= 1 || loading || navBusy}>
+            首页
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setCursorStack((s) => (s.length > 1 ? s.slice(0, -1) : s))} disabled={cursorStack.length <= 1 || loading || navBusy}>
+            上一页
+          </Button>
+          <span style={{ fontSize: 13, opacity: 0.8 }}>第 {cursorStack.length} 页 · 本页 {jobs.length} 条</span>
+          <Button size="sm" variant="ghost" onClick={() => setCursorStack((s) => (nextCursor ? [...s, nextCursor] : s))} disabled={!nextCursor || loading || navBusy}>
+            下一页
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => void gotoLast()} disabled={!nextCursor || loading || navBusy}>
+            {navBusy ? '…' : '尾页'}
+          </Button>
+        </span>
+      </div>
       <Card flush>
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>

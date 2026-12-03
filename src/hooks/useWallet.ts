@@ -49,6 +49,14 @@ function toChainId(raw: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+const DISMISS_KEY = 'felix.wallet.dismissed';
+function isDismissed(): boolean {
+  try { return localStorage.getItem(DISMISS_KEY) === '1'; } catch { return false; }
+}
+function setDismissed(v: boolean): void {
+  try { if (v) localStorage.setItem(DISMISS_KEY, '1'); else localStorage.removeItem(DISMISS_KEY); } catch { /* ignore */ }
+}
+
 /**
  * EIP-1193 钱包连接（MetaMask / 兼容注入钱包）。
  *
@@ -102,9 +110,11 @@ export function useWallet(): WalletState {
     const onAccountsChanged = (...args: unknown[]) => {
       const accounts = args[0];
       if (!Array.isArray(accounts) || accounts.length === 0) {
+        setDismissed(true);
         applyAccount(null);
         return;
       }
+      setDismissed(false);
       applyAccount(String(accounts[0]));
     };
 
@@ -115,17 +125,20 @@ export function useWallet(): WalletState {
     provider.on?.('accountsChanged', onAccountsChanged);
     provider.on?.('chainChanged', onChainChanged);
 
-    // 只做静默读取：不触发钱包弹窗。
-    void provider
-      .request({ method: 'eth_accounts' })
-      .then((raw) => {
-        if (!mountedRef.current) return;
-        const accounts = Array.isArray(raw) ? raw : [];
-        if (accounts.length > 0) {
-          applyAccount(String(accounts[0]));
-        }
-      })
-      .catch(() => undefined);
+    // 只做静默读取：不触发钱包弹窗。用户显式断开后（dismissed）不再自动恢复，
+    // 否则“登出”在刷新后又被 eth_accounts 自动连回，体验很怪。
+    if (!isDismissed()) {
+      void provider
+        .request({ method: 'eth_accounts' })
+        .then((raw) => {
+          if (!mountedRef.current) return;
+          const accounts = Array.isArray(raw) ? raw : [];
+          if (accounts.length > 0) {
+            applyAccount(String(accounts[0]));
+          }
+        })
+        .catch(() => undefined);
+    }
 
     void provider
       .request({ method: 'eth_chainId' })
@@ -149,6 +162,7 @@ export function useWallet(): WalletState {
       setError('wallet provider not installed');
       return;
     }
+    setDismissed(false);
     setStatus('connecting');
     setError(null);
     try {
@@ -184,7 +198,8 @@ export function useWallet(): WalletState {
       // 权限撤销失败不阻断本地清空
     }
 
-    // 清本地状态
+    // 清本地状态（并记住用户已显式断开，刷新后不再自动连回）
+    setDismissed(true);
     addressRef.current = null;
     chainIdRef.current = null;
     setAddress(null);
@@ -238,6 +253,7 @@ export function useWallet(): WalletState {
       return;
     }
     setError(null);
+    setDismissed(false);
     try {
       // 强制打开 MetaMask 账户选择器（即使已连接也可换号）。
       await provider.request({ method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }] });

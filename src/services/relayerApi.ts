@@ -15,6 +15,11 @@ export interface SettlementStats {
   total: number;
 }
 
+export interface SettlementPage {
+  settlements: SettlementJob[];
+  nextCursor: string;
+}
+
 export interface RelayerInfo {
   chain_id: number;
   explorer: string;
@@ -43,7 +48,9 @@ async function getJson<T>(path: string): Promise<T> {
 
 export const getRelayerInfo = () => getJson<RelayerInfo>('/api/relayer');
 
-export async function listSettlements(limit = 50): Promise<SettlementJob[]> {
-  const data = await getJson<{ settlements: SettlementJob[] | null }>(`/api/settlements?limit=${limit}`);
-  return Array.isArray(data.settlements) ? data.settlements : [];
+export async function listSettlements(limit = 50, cursor = ''): Promise<SettlementPage> {
+  const p = new URLSearchParams({ limit: String(limit) });
+  if (cursor) p.set('cursor', cursor);
+  const data = await getJson<{ settlements: SettlementJob[] | null; next_cursor: string }>(`/api/settlements?${p}`);
+  return { settlements: Array.isArray(data.settlements) ? data.settlements : [], nextCursor: data.next_cursor ?? '' };
 }

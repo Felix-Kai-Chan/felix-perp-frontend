@@ -18,6 +18,9 @@ export const DEFAULT_LEVERAGE = 10;
 /** Sepolia 链 ID，与后端签名验证保持一致。 */
 export const CHAIN_ID = 11155111;
 
+/** Sepolia 区块浏览器基址（地址/交易链接复用）。 */
+export const EXPLORER_BASE = 'https://sepolia.etherscan.io';
+
 /** EIP-712 域（必须与合约 FelixPerpDEX 完全一致）。 */
 export const EIP712_DOMAIN = {
   name: 'FelixPerpDEX',

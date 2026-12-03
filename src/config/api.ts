@@ -40,6 +40,7 @@ export const API_ROUTES = {
   margin: '/api/margin',
   depth: '/api/depth',
   orders: '/api/orders',
+  ordersAll: '/api/orders/all',
   fills: '/api/fills',
   account: '/api/account',
   ledger: '/api/ledger',

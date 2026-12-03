@@ -15,6 +15,8 @@ import RegisterPage from './pages/Register';
 import StocksPage from './pages/Stocks';
 import TradePage from './pages/Trade';
 import RelayerPage from './pages/Relayer';
+import OrdersPage from './pages/Orders';
+import OrderDetailPage from './pages/Orders/Detail';
 import BotAccountPage from './pages/BotAccount';
 
 function AuthGate() {
@@ -35,6 +37,8 @@ export default function App() {
         <Route path="bots" element={<BotsPage />} />
         <Route path="bots/:botId" element={<BotDetailPage />} />
         <Route path="relayer" element={<RelayerPage />} />
+        <Route path="orders" element={<OrdersPage />} />
+        <Route path="orders/:id" element={<OrderDetailPage />} />
         <Route path="bots/account" element={<BotAccountPage />} />
         <Route path="insights" element={<InsightsPage />} />
         <Route path="portfolio" element={<PortfolioPage />} />
