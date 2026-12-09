@@ -13,6 +13,12 @@
 
 [中文版 Chinese →](./README.md)
 
+<!-- Video Demo Section Start -->
+[![FELIX PerpDEX Demo Video](https://img.youtube.com/vi/ZMvtbtCeyqs/maxresdefault.jpg)](https://youtu.be/ZMvtbtCeyqs)
+
+> 💡 **Note**: If the cover image above is not clickable, please click **[here to watch the high-definition demo on YouTube](https://youtu.be/ZMvtbtCeyqs)**.
+<!-- Video Demo Section End -->
+
 </div>
 
 > **About · FELIX PerpDEX**

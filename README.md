@@ -15,6 +15,12 @@
 
 [英文版 English →](./README.en.md)
 
+<!-- 视频演示区块开始 -->
+[![FELIX PerpDEX 演示视频](https://img.youtube.com/vi/ZMvtbtCeyqs/maxresdefault.jpg)](https://youtu.be/ZMvtbtCeyqs)
+
+> 💡 **提示**：如果上方封面无法点击，请直接点击 **[这里跳转至 YouTube 观看高清演示](https://youtu.be/ZMvtbtCeyqs)**。
+<!-- 视频演示区块结束 -->
+
 </div>
 
 > **项目自述 · FELIX PerpDEX**
