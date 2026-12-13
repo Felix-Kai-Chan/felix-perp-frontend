@@ -3,6 +3,7 @@ import { Outlet, useLocation } from 'react-router-dom';
 
 import { Footer } from './Footer';
 import { TopNav } from './TopNav';
+import { AiAssistant } from './AiAssistant';
 import styles from './AppLayout.module.css';
 
 export function AppLayout() {
@@ -34,6 +35,7 @@ export function AppLayout() {
         </div>
       </main>
       <Footer />
+      <AiAssistant />
     </div>
   );
 }
