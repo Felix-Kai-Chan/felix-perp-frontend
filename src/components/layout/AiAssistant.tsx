@@ -6,8 +6,35 @@ import styles from './AiAssistant.module.css';
 type ChatMessage = { id: string; role: 'user' | 'assistant'; text: string };
 type Draft = { id: number; action: string; status: string; params: Record<string, unknown>; say?: string };
 
+const MSG_KEY = 'felix-ai:messages';
+const DRAFT_KEY = 'felix-ai:drafts';
+
 let seq = 0;
 const nextId = () => `m${Date.now()}_${seq++}`;
+
+function loadSaved(): { messages: ChatMessage[]; drafts: Record<number, Draft> } {
+  if (typeof window === 'undefined') return { messages: [], drafts: {} };
+  try {
+    const raw = sessionStorage.getItem(MSG_KEY);
+    const d = sessionStorage.getItem(DRAFT_KEY);
+    return {
+      messages: raw ? (JSON.parse(raw) as ChatMessage[]) : [],
+      drafts: d ? (JSON.parse(d) as Record<number, Draft>) : {},
+    };
+  } catch {
+    return { messages: [], drafts: {} };
+  }
+}
+
+function saveToStorage(messages: ChatMessage[], drafts: Record<number, Draft>) {
+  if (typeof window === 'undefined') return;
+  try {
+    sessionStorage.setItem(MSG_KEY, JSON.stringify(messages));
+    sessionStorage.setItem(DRAFT_KEY, JSON.stringify(drafts));
+  } catch {
+    // ignore quota errors
+  }
+}
 
 function AssistantOrb({ active }: { active: boolean }) {
   return (
@@ -96,13 +123,7 @@ function SpeakerIcon({ on }: { on: boolean }) {
 export function AiAssistant() {
   const [open, setOpen] = useState(false);
   const [connected, setConnected] = useState(false);
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: nextId(),
-      role: 'assistant',
-      text: '我是 Felix AI 助理。可以让我查价、查持仓，或生成下单/撤单草稿；草稿需要你点「确认执行」才会生效。',
-    },
-  ]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
   const [input, setInput] = useState('');
   const wsRef = useRef<WebSocket | null>(null);
@@ -112,8 +133,15 @@ export function AiAssistant() {
   const { state: voiceState, speak, startListening, stopListening, toggleTTS } = useVoice();
 
   const pushAssistant = (text: string) => {
-    setMessages((prev) => [...prev, { id: nextId(), role: 'assistant', text }]);
-    if (voiceState.enabled) speak(text);
+    const msg: ChatMessage = { id: nextId(), role: 'assistant', text };
+    setMessages((prev) => {
+      const next = [...prev, msg];
+      saveToStorage(next, drafts);
+      return next;
+    });
+    if (voiceState.enabled) {
+      speak(text);
+    }
   };
 
   const handleServerMessage = (msg: Record<string, unknown>) => {
@@ -132,13 +160,21 @@ export function AiAssistant() {
     }
     if (type === 'draft' && msg.draft) {
       const d = msg.draft as Draft;
-      setDrafts((prev) => ({ ...prev, [d.id]: d }));
+      setDrafts((prev) => {
+        const next = { ...prev, [d.id]: d };
+        saveToStorage(messages, next);
+        return next;
+      });
       pushAssistant(d.say || `已生成草稿 #${d.id}，请确认或取消。`);
       return;
     }
     if ((type === 'executed' || type === 'cancelled') && msg.draft) {
       const d = msg.draft as Draft;
-      setDrafts((prev) => ({ ...prev, [d.id]: d }));
+      setDrafts((prev) => {
+        const next = { ...prev, [d.id]: d };
+        saveToStorage(messages, next);
+        return next;
+      });
       pushAssistant(type === 'executed' ? `草稿 #${d.id} 已执行（${d.status}）。` : `草稿 #${d.id} 已取消。`);
       return;
     }
@@ -150,9 +186,15 @@ export function AiAssistant() {
     pushAssistant(JSON.stringify(msg));
   };
 
+  // 挂载时恢复历史（sessionStorage），避免每次打开面板都清空
   useEffect(() => {
-    if (!open) return;
-    if (wsRef.current && wsRef.current.readyState <= WebSocket.OPEN) return;
+    const saved = loadSaved();
+    if (saved.messages.length > 0) setMessages(saved.messages);
+    if (Object.keys(saved.drafts).length > 0) setDrafts(saved.drafts);
+  }, []);
+
+  // WS 常驻：组件挂载即连接，关闭面板只隐藏 UI，历史与连接都保留
+  useEffect(() => {
     const ws = new WebSocket(wsUrl);
     wsRef.current = ws;
     ws.onopen = () => setConnected(true);
@@ -175,7 +217,7 @@ export function AiAssistant() {
       setConnected(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, wsUrl]);
+  }, []);
 
   useEffect(() => {
     const el = listRef.current;
@@ -190,7 +232,12 @@ export function AiAssistant() {
       pushAssistant('连接尚未就绪，请稍候重试。');
       return;
     }
-    setMessages((prev) => [...prev, { id: nextId(), role: 'user', text }]);
+    const msg: ChatMessage = { id: nextId(), role: 'user', text };
+    setMessages((prev) => {
+      const next = [...prev, msg];
+      saveToStorage(next, drafts);
+      return next;
+    });
     ws.send(JSON.stringify({ type: 'chat', text }));
     setInput('');
   };
