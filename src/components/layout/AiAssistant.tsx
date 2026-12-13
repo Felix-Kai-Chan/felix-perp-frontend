@@ -8,6 +8,60 @@ type Draft = { id: number; action: string; status: string; params: Record<string
 let seq = 0;
 const nextId = () => `m${Date.now()}_${seq++}`;
 
+function AssistantOrb({ active }: { active: boolean }) {
+  return (
+    <svg
+      className={[styles.orb, active ? styles.orbActive : ''].join(' ').trim()}
+      viewBox="0 0 64 64"
+      aria-hidden="true"
+    >
+      <defs>
+        <radialGradient id="orbCore" cx="50%" cy="42%" r="60%">
+          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.95" />
+          <stop offset="35%" stopColor="#a5b4fc" stopOpacity="0.85" />
+          <stop offset="65%" stopColor="#6366f1" stopOpacity="0.9" />
+          <stop offset="100%" stopColor="#312e81" stopOpacity="0.6" />
+        </radialGradient>
+        <linearGradient id="orbRing" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#22d3ee" />
+          <stop offset="45%" stopColor="#818cf8" />
+          <stop offset="100%" stopColor="#f472b6" />
+        </linearGradient>
+        <filter id="orbGlow" x="-40%" y="-40%" width="180%" height="180%">
+          <feGaussianBlur stdDeviation="2.2" result="blur" />
+          <feMerge>
+            <feMergeNode in="blur" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
+      </defs>
+      <circle cx="32" cy="32" r="21" fill="url(#orbCore)" filter="url(#orbGlow)" />
+      <circle
+        cx="32"
+        cy="32"
+        r="27"
+        fill="none"
+        stroke="url(#orbRing)"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeDasharray="52 118"
+        className={styles.orbRing}
+      />
+      <circle
+        cx="32"
+        cy="32"
+        r="27"
+        fill="none"
+        stroke="url(#orbRing)"
+        strokeWidth="1.2"
+        strokeLinecap="round"
+        strokeDasharray="30 140"
+        className={styles.orbRingInner}
+      />
+    </svg>
+  );
+}
+
 export function AiAssistant() {
   const [open, setOpen] = useState(false);
   const [connected, setConnected] = useState(false);
@@ -118,7 +172,7 @@ export function AiAssistant() {
         aria-label="打开 AI 交易助理"
         title="AI 交易助理"
       >
-        AI
+        <AssistantOrb active={open} />
       </button>
 
       {open && (
