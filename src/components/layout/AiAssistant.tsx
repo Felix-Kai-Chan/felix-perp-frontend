@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { aiAssistantConfig } from '../../config/ai';
+import { useVoice } from './useVoice';
 import styles from './AiAssistant.module.css';
 
 type ChatMessage = { id: string; role: 'user' | 'assistant'; text: string };
@@ -62,6 +63,36 @@ function AssistantOrb({ active }: { active: boolean }) {
   );
 }
 
+function MicIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+      <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3Z" />
+      <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+      <line x1="12" y1="19" x2="12" y2="23" />
+      <line x1="8" y1="23" x2="16" y2="23" />
+    </svg>
+  );
+}
+
+function SpeakerIcon({ on }: { on: boolean }) {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M11 5 6 9H3v6h3l5 4V5Z" />
+      {on ? (
+        <>
+          <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+          <path d="M18.5 6a9 9 0 0 1 0 12" />
+        </>
+      ) : (
+        <>
+          <line x1="16" y1="9" x2="22" y2="15" />
+          <line x1="22" y1="9" x2="16" y2="15" />
+        </>
+      )}
+    </svg>
+  );
+}
+
 export function AiAssistant() {
   const [open, setOpen] = useState(false);
   const [connected, setConnected] = useState(false);
@@ -78,8 +109,11 @@ export function AiAssistant() {
   const listRef = useRef<HTMLDivElement | null>(null);
   const wsUrl = useMemo(() => aiAssistantConfig.wsUrl, []);
 
+  const { state: voiceState, speak, startListening, stopListening, toggleTTS } = useVoice();
+
   const pushAssistant = (text: string) => {
     setMessages((prev) => [...prev, { id: nextId(), role: 'assistant', text }]);
+    if (voiceState.enabled) speak(text);
   };
 
   const handleServerMessage = (msg: Record<string, unknown>) => {
@@ -106,6 +140,11 @@ export function AiAssistant() {
       const d = msg.draft as Draft;
       setDrafts((prev) => ({ ...prev, [d.id]: d }));
       pushAssistant(type === 'executed' ? `草稿 #${d.id} 已执行（${d.status}）。` : `草稿 #${d.id} 已取消。`);
+      return;
+    }
+    if (type === 'alert' && msg.alert) {
+      const alert = msg.alert as { text?: string; kind?: string; value?: string };
+      pushAssistant(alert.text || `提醒：${alert.kind ?? ''} ${alert.value ?? ''}`.trim());
       return;
     }
     pushAssistant(JSON.stringify(msg));
@@ -162,6 +201,16 @@ export function AiAssistant() {
     ws.send(JSON.stringify({ type: kind, draft_id: draftId }));
   };
 
+  const handleMic = () => {
+    if (voiceState.listening) {
+      stopListening();
+      return;
+    }
+    startListening((transcript) => {
+      setInput((cur) => (cur ? `${cur} ${transcript}` : transcript));
+    });
+  };
+
   const pending = Object.values(drafts).filter((d) => d.status === 'pending_confirm');
 
   return (
@@ -180,7 +229,11 @@ export function AiAssistant() {
           <header className={styles.header}>
             <div>
               <div className={styles.title}>AI 交易助理</div>
-              <div className={styles.subtitle}>{connected ? '已连接' : '连接中…'}</div>
+              <div className={styles.subtitle}>
+                {connected ? '已连接' : '连接中…'}
+                {voiceState.listening ? ' · 正在听…' : ''}
+                {voiceState.speaking ? ' · 播报中' : ''}
+              </div>
             </div>
             <button className={styles.close} onClick={() => setOpen(false)} aria-label="关闭">
               ×
@@ -215,6 +268,15 @@ export function AiAssistant() {
           </div>
 
           <div className={styles.inputRow}>
+            <button
+              className={[styles.iconBtn, voiceState.listening ? styles.iconBtnActive : ''].join(' ').trim()}
+              onClick={handleMic}
+              title={voiceState.error || (voiceState.listening ? '停止听写' : '语音输入（填入输入框）')}
+              aria-label="语音输入"
+              aria-pressed={voiceState.listening}
+            >
+              <MicIcon />
+            </button>
             <input
               className={styles.input}
               value={input}
@@ -227,6 +289,15 @@ export function AiAssistant() {
                 }
               }}
             />
+            <button
+              className={[styles.iconBtn, voiceState.enabled ? styles.iconBtnActive : ''].join(' ').trim()}
+              onClick={toggleTTS}
+              title={voiceState.enabled ? '关闭语音播报' : '开启语音播报'}
+              aria-label="语音播报"
+              aria-pressed={voiceState.enabled}
+            >
+              <SpeakerIcon on={voiceState.enabled} />
+            </button>
             <button className={styles.send} onClick={send}>
               发送
             </button>
