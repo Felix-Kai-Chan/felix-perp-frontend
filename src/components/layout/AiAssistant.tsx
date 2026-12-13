@@ -5,6 +5,7 @@ import styles from './AiAssistant.module.css';
 
 type ChatMessage = { id: string; role: 'user' | 'assistant'; text: string };
 type Draft = { id: number; action: string; status: string; params: Record<string, unknown>; say?: string };
+type ServerMessage = Record<string, unknown>;
 
 const MSG_KEY = 'felix-ai:messages';
 const DRAFT_KEY = 'felix-ai:drafts';
@@ -123,6 +124,7 @@ function SpeakerIcon({ on }: { on: boolean }) {
 export function AiAssistant() {
   const [open, setOpen] = useState(false);
   const [connected, setConnected] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
   const [input, setInput] = useState('');
@@ -130,21 +132,30 @@ export function AiAssistant() {
   const listRef = useRef<HTMLDivElement | null>(null);
   const wsUrl = useMemo(() => aiAssistantConfig.wsUrl, []);
 
-  const { state: voiceState, speak, startListening, stopListening, toggleTTS } = useVoice();
+  // 让 WS 回调始终拿到最新 state（否则播报开关、草稿保存都会用首次渲染的旧值）
+  const latest = useRef({ messages, drafts });
+  const handlerRef = useRef<(msg: ServerMessage) => void>(() => undefined);
+
+  const { state: voiceState, speak, startListening, stopListening, toggleTTS } = useVoice({
+    lang: 'zh-CN',
+    interim: true,
+  });
+
+  useEffect(() => {
+    latest.current = { messages, drafts };
+  }, [messages, drafts]);
 
   const pushAssistant = (text: string) => {
-    const msg: ChatMessage = { id: nextId(), role: 'assistant', text };
     setMessages((prev) => {
-      const next = [...prev, msg];
-      saveToStorage(next, drafts);
+      const next = [...prev, { id: nextId(), role: 'assistant', text } as ChatMessage];
+      saveToStorage(next, latest.current.drafts);
       return next;
     });
-    if (voiceState.enabled) {
-      speak(text);
-    }
+    if (voiceState.enabled) speak(text);
   };
 
-  const handleServerMessage = (msg: Record<string, unknown>) => {
+  const handleServerMessage: (msg: ServerMessage) => void = (msg) => {
+    setBusy(false);
     const type = String(msg.type ?? '');
     if (type === 'message' || type === 'notice') {
       pushAssistant(String(msg.text ?? ''));
@@ -162,7 +173,7 @@ export function AiAssistant() {
       const d = msg.draft as Draft;
       setDrafts((prev) => {
         const next = { ...prev, [d.id]: d };
-        saveToStorage(messages, next);
+        saveToStorage(latest.current.messages, next);
         return next;
       });
       pushAssistant(d.say || `已生成草稿 #${d.id}，请确认或取消。`);
@@ -172,7 +183,7 @@ export function AiAssistant() {
       const d = msg.draft as Draft;
       setDrafts((prev) => {
         const next = { ...prev, [d.id]: d };
-        saveToStorage(messages, next);
+        saveToStorage(latest.current.messages, next);
         return next;
       });
       pushAssistant(type === 'executed' ? `草稿 #${d.id} 已执行（${d.status}）。` : `草稿 #${d.id} 已取消。`);
@@ -186,14 +197,17 @@ export function AiAssistant() {
     pushAssistant(JSON.stringify(msg));
   };
 
-  // 挂载时恢复历史（sessionStorage），避免每次打开面板都清空
+  // 每次渲染都把最新回调交给 ref，供常驻 WS 使用
+  useEffect(() => {
+    handlerRef.current = handleServerMessage;
+  });
+
   useEffect(() => {
     const saved = loadSaved();
     if (saved.messages.length > 0) setMessages(saved.messages);
     if (Object.keys(saved.drafts).length > 0) setDrafts(saved.drafts);
   }, []);
 
-  // WS 常驻：组件挂载即连接，关闭面板只隐藏 UI，历史与连接都保留
   useEffect(() => {
     const ws = new WebSocket(wsUrl);
     wsRef.current = ws;
@@ -202,9 +216,9 @@ export function AiAssistant() {
     ws.onerror = () => setConnected(false);
     ws.onmessage = (ev) => {
       try {
-        handleServerMessage(JSON.parse(String(ev.data)) as Record<string, unknown>);
+        handlerRef.current(JSON.parse(String(ev.data)) as ServerMessage);
       } catch {
-        pushAssistant('收到无法解析的服务端消息。');
+        handlerRef.current({ type: 'error', error: '无法解析服务端消息' });
       }
     };
     return () => {
@@ -224,8 +238,8 @@ export function AiAssistant() {
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages, drafts, open]);
 
-  const send = () => {
-    const text = input.trim();
+  const sendText = (raw: string) => {
+    const text = raw.trim();
     if (!text) return;
     const ws = wsRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN) {
@@ -235,17 +249,19 @@ export function AiAssistant() {
     const msg: ChatMessage = { id: nextId(), role: 'user', text };
     setMessages((prev) => {
       const next = [...prev, msg];
-      saveToStorage(next, drafts);
+      saveToStorage(next, latest.current.drafts);
       return next;
     });
     ws.send(JSON.stringify({ type: 'chat', text }));
     setInput('');
+    setBusy(true);
   };
 
   const control = (draftId: number, kind: 'confirm' | 'cancel') => {
     const ws = wsRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     ws.send(JSON.stringify({ type: kind, draft_id: draftId }));
+    setBusy(true);
   };
 
   const handleMic = () => {
@@ -254,11 +270,20 @@ export function AiAssistant() {
       return;
     }
     startListening((transcript) => {
-      setInput((cur) => (cur ? `${cur} ${transcript}` : transcript));
+      setInput(transcript);
     });
   };
 
   const pending = Object.values(drafts).filter((d) => d.status === 'pending_confirm');
+  const status = [
+    connected ? '已连接' : '连接中…',
+    busy ? '处理中…' : '',
+    voiceState.listening ? '正在听…' : '',
+    voiceState.speaking ? '播报中' : '',
+    voiceState.error ? `语音：${voiceState.error}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <>
@@ -276,11 +301,7 @@ export function AiAssistant() {
           <header className={styles.header}>
             <div>
               <div className={styles.title}>AI 交易助理</div>
-              <div className={styles.subtitle}>
-                {connected ? '已连接' : '连接中…'}
-                {voiceState.listening ? ' · 正在听…' : ''}
-                {voiceState.speaking ? ' · 播报中' : ''}
-              </div>
+              <div className={styles.subtitle}>{status}</div>
             </div>
             <button className={styles.close} onClick={() => setOpen(false)} aria-label="关闭">
               ×
@@ -318,7 +339,7 @@ export function AiAssistant() {
             <button
               className={[styles.iconBtn, voiceState.listening ? styles.iconBtnActive : ''].join(' ').trim()}
               onClick={handleMic}
-              title={voiceState.error || (voiceState.listening ? '停止听写' : '语音输入（填入输入框）')}
+              title={voiceState.error || (voiceState.listening ? '停止听写' : '语音输入（识别结果填入输入框）')}
               aria-label="语音输入"
               aria-pressed={voiceState.listening}
             >
@@ -327,12 +348,12 @@ export function AiAssistant() {
             <input
               className={styles.input}
               value={input}
-              placeholder="例如：查价 / 下单 buy ETH 0.5 3200 0x…"
+              placeholder="例如：帮我查一下 BTC 实时价格 / 下单 buy BTC 0.01 47000 0x…"
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
-                  send();
+                  sendText(input);
                 }
               }}
             />
@@ -345,7 +366,7 @@ export function AiAssistant() {
             >
               <SpeakerIcon on={voiceState.enabled} />
             </button>
-            <button className={styles.send} onClick={send}>
+            <button className={styles.send} onClick={() => sendText(input)}>
               发送
             </button>
           </div>
