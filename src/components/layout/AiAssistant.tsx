@@ -208,30 +208,54 @@ export function AiAssistant() {
     if (Object.keys(saved.drafts).length > 0) setDrafts(saved.drafts);
   }, []);
 
+  // WS 常驻 + 断线自动重连（指数退避，最长 15s）
   useEffect(() => {
-    const ws = new WebSocket(wsUrl);
-    wsRef.current = ws;
-    ws.onopen = () => setConnected(true);
-    ws.onclose = () => setConnected(false);
-    ws.onerror = () => setConnected(false);
-    ws.onmessage = (ev) => {
-      try {
-        handlerRef.current(JSON.parse(String(ev.data)) as ServerMessage);
-      } catch {
-        handlerRef.current({ type: 'error', error: '无法解析服务端消息' });
-      }
+    let disposed = false;
+    let timer: number | undefined;
+    let attempts = 0;
+
+    const connect = () => {
+      const ws = new WebSocket(wsUrl);
+      wsRef.current = ws;
+      ws.onopen = () => {
+        attempts = 0;
+        setConnected(true);
+      };
+      ws.onmessage = (ev) => {
+        try {
+          handlerRef.current(JSON.parse(String(ev.data)) as ServerMessage);
+        } catch {
+          handlerRef.current({ type: 'error', error: '无法解析服务端消息' });
+        }
+      };
+      ws.onerror = () => setConnected(false);
+      ws.onclose = () => {
+        setConnected(false);
+        wsRef.current = null;
+        if (disposed) return;
+        attempts += 1;
+        const delay = Math.min(1000 * 2 ** Math.min(attempts, 4), 15000);
+        timer = window.setTimeout(connect, delay);
+      };
     };
+
+    connect();
     return () => {
-      ws.onopen = null;
-      ws.onclose = null;
-      ws.onerror = null;
-      ws.onmessage = null;
-      ws.close();
+      disposed = true;
+      if (timer) window.clearTimeout(timer);
+      const ws = wsRef.current;
+      if (ws) {
+        ws.onopen = null;
+        ws.onmessage = null;
+        ws.onerror = null;
+        ws.onclose = null;
+        ws.close();
+      }
       wsRef.current = null;
       setConnected(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [wsUrl]);
 
   useEffect(() => {
     const el = listRef.current;
@@ -255,6 +279,8 @@ export function AiAssistant() {
     ws.send(JSON.stringify({ type: 'chat', text }));
     setInput('');
     setBusy(true);
+    // 兜底：若服务端完全没有回包，15s 后不再显示"处理中"
+    window.setTimeout(() => setBusy(false), 15000);
   };
 
   const control = (draftId: number, kind: 'confirm' | 'cancel') => {
