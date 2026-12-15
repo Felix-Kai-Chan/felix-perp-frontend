@@ -17,16 +17,16 @@
 /* 阈值编辑面板 */
 .editPanel { margin-top:10px; padding:10px 10px 8px; border:1px dashed rgba(255,255,255,0.12); border-radius:8px; background:rgba(255,255,255,0.03); display:flex; flex-direction:column; gap:8px; }
 .editPanel h3 { font-size:11px; text-transform:uppercase; letter-spacing:.4px; opacity:.7; margin:0 0 6px; padding-bottom:4px; border-bottom:1px solid rgba(255,255,255,0.06); }
-.editGrid { display:grid; grid-template-columns: 1fr 1fr; gap:8px; }
-.editRow { display:flex; align-items:center; gap:8px; font-size:12px; margin-bottom:4px; }
+.editGrid { display:grid; grid-template-columns: 1fr; gap:8px; }
+.editRow { display:flex; align-items:center; gap:8px; font-size:12px; margin-bottom:4px; min-width:0; }
 .editLabel { min-width:95px; font-weight:500; opacity:.8; font-size:11px; text-transform:uppercase; }
-.editInput { flex:1; background:rgba(0,0,255,0.05); border:1px solid rgba(255,255,255,0.12); border-radius:6px; color:inherit; font-size:11px; font-family:ui-monospace,monospace; padding:2px 6px; min-width:100px; }
+.editInput { flex:1; background:rgba(0,0,255,0.05); border:1px solid rgba(255,255,255,0.12); border-radius:6px; color:inherit; font-size:11px; font-family:ui-monospace,monospace; padding:2px 6px; min-width:0; }
 .editInput:focus { outline:none; border-color:#60a5fa; }
-.editSelect { flex:1; background:rgba(0,0,255,0.05); border:1px solid rgba(255,255,255,0.12); border-radius:6px; color:inherit; font-size:11px; padding:2px 6px; min-width:100px; cursor:pointer; }
+.editSelect { flex:1; background:rgba(0,0,255,0.05); border:1px solid rgba(255,255,255,0.12); border-radius:6px; color:inherit; font-size:11px; padding:2px 6px; min-width:0; cursor:pointer; }
 .editSelect:focus { outline:none; border-color:#60a5fa; }
 .toggleRow { display:flex; align-items:center; gap:8px; font-size:12px; }
 .toggleInput { accent-color:#60a5fa; width:16px; height:16px; cursor:pointer; }
-.unit { opacity:.55; font-size:10px; margin-left:4px; }
+.unit { opacity:.55; font-size:10px; margin-left:4px; flex:0 0 auto; white-space:nowrap; }
 .err { color:#f87171; font-size:10.5px; margin-top:2px; }
 .saveBar { display:flex; justify-content:flex-end; gap:8px; margin-top:8px; padding-top:6px; border-top:1px solid rgba(255,255,255,0.06); }
 .saveBtn { font-size:11px; padding:3px 10px; border-radius:6px; cursor:pointer; border:1px solid rgba(255,255,255,0.15); background:rgba(255,255,255,0.08); color:inherit; }

@@ -69,16 +69,104 @@ export function useVoice(opts: UseVoiceOptions = {}) {
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const lang = opts.lang ?? (typeof navigator !== "undefined" ? navigator.language : "en-US");
 
-  /** 朗读文本（仅当播报开启） */
+  // 播报队列：流式回答是一句句到的，必须排队念，不能互相 cancel 掉。
+  const speechQueue = useRef<string[]>([]);
+  const pumping = useRef(false);
+  const enabledRef = useRef(state.enabled);
+  const langRef = useRef(lang);
+  const pumpRef = useRef<() => void>(() => undefined);
+  const voicesReady = useRef(false);
+  enabledRef.current = state.enabled;
+  langRef.current = lang;
+
+  const clean = (text: string) => text.replace(/```[\s\S]*?```/g, "").replace(/\s+/g, " ").trim();
+
+  // 浏览器 speechSynthesis.getVoices() 是异步加载的，页面打开初期通常为空，
+  // 不预加载会导致 speak/enqueueSpeech 静默失败不发声。
+  useEffect(() => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    const loadVoices = () => {
+      const voices = window.speechSynthesis.getVoices();
+      if (voices.length > 0) {
+        voicesReady.current = true;
+      }
+    };
+    loadVoices();
+    window.speechSynthesis.addEventListener("voiceschanged", loadVoices);
+    return () => {
+      window.speechSynthesis.removeEventListener("voiceschanged", loadVoices);
+    };
+  }, []);
+
+  const pump = useCallback(() => {
+    if (pumping.current) return;
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    if (!enabledRef.current) {
+      speechQueue.current = [];
+      return;
+    }
+    if (!voicesReady.current) {
+      // 语音库尚未就绪：稍后重试，别把队列丢掉
+      window.setTimeout(() => pumpRef.current(), 200);
+      return;
+    }
+    const next = speechQueue.current.shift();
+    if (!next) return;
+    pumping.current = true;
+    const done = () => {
+      pumping.current = false;
+      setState((s) => ({ ...s, speaking: false }));
+      pumpRef.current();
+    };
+    try {
+      const u = new SpeechSynthesisUtterance(next);
+      u.lang = langRef.current;
+      u.rate = 1.05;
+      u.pitch = 1;
+      u.onstart = () => setState((s) => ({ ...s, speaking: true }));
+      u.onend = done;
+      u.onerror = done;
+      window.speechSynthesis.speak(u);
+    } catch {
+      pumping.current = false;
+      setState((s) => ({ ...s, speaking: false }));
+    }
+  }, []);
+
+  useEffect(() => {
+    pumpRef.current = pump;
+  }, [pump]);
+
+  /** 把一句话追加到播报队列（不打断正在念的句子）。 */
+  const enqueueSpeech = useCallback((text: string) => {
+    if (!enabledRef.current) return;
+    const body = clean(text);
+    if (!body) return;
+    speechQueue.current.push(body);
+    pumpRef.current();
+  }, []);
+
+  /** 清空待播队列（用户打断/关闭面板时调用）。 */
+  const flushSpeech = useCallback(() => {
+    speechQueue.current = [];
+  }, []);
+
+  /** 朗读整段文本（打断当前播报与队列），用于告警等即时播报。 */
   const speak = useCallback(
     (text: string) => {
-      if (!state.enabled || typeof window === "undefined" || !text) return;
+      if (!state.enabled || typeof window === "undefined") return;
       if (!("speechSynthesis" in window)) return;
-      const clean = text.replace(/```[\s\S]*?```/g, "").replace(/\s+/g, " ").trim();
-      if (!clean) return;
+      const body = clean(text);
+      if (!body) return;
+      if (!voicesReady.current) {
+        window.setTimeout(() => speak(body), 200);
+        return;
+      }
+      speechQueue.current = [];
+      pumping.current = false;
       try {
         window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(clean);
+        const u = new SpeechSynthesisUtterance(body);
         u.lang = lang;
         u.rate = 1.05;
         u.pitch = 1;
@@ -94,6 +182,8 @@ export function useVoice(opts: UseVoiceOptions = {}) {
   );
 
   const stopSpeak = useCallback(() => {
+    speechQueue.current = [];
+    pumping.current = false;
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
     }
@@ -188,8 +278,9 @@ export function useVoice(opts: UseVoiceOptions = {}) {
       if (typeof window !== "undefined" && "speechSynthesis" in window) {
         window.speechSynthesis.cancel();
       }
+      speechQueue.current = [];
     };
   }, []);
 
-  return { state, speak, stopSpeak, startListening, stopListening, toggleTTS };
+  return { state, speak, stopSpeak, enqueueSpeech, flushSpeech, startListening, stopListening, toggleTTS };
 }

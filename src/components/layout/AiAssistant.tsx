@@ -1,10 +1,56 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { aiAssistantConfig } from '../../config/ai';
+import { loadTradeConfig } from '../../config/trade';
+import { createOrderMessage, makeOrderTypedData, newOrderId, orderExpiry, parseFixed8, randomNonce } from '../../services/eip712';
+import { getCurrentToken } from '../../services/authToken';
 import { useVoice } from './useVoice';
 import styles from './AiAssistant.module.css';
+import { useSharedWallet } from '../../hooks/walletContext';
 
-type ChatMessage = { id: string; role: 'user' | 'assistant'; text: string };
-type Draft = { id: number; action: string; status: string; params: Record<string, unknown>; say?: string };
+type ChatMessage = {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  /** ack 是占位气泡：第一段正文到达时会被顶掉 */
+  ack?: boolean;
+  streaming?: boolean;
+  action?: string;
+  result?: unknown;
+  receipt?: Receipt;
+};
+
+/** 订单/写操作执行回执（确认后的结果卡片）。 */
+interface Receipt {
+  draftId: number;
+  action: string;
+  ok: boolean;
+  mode?: string;
+  status?: string;
+  orderId?: string;
+  clientOrderId?: string;
+  txHash?: string;
+  botId?: string;
+  side?: string;
+  qty?: string;
+  price?: string;
+  base?: string;
+  error?: string;
+}
+type Draft = { id: number; action: string; status: string; params: Record<string, unknown>; say?: string; idem_key?: string; precheck?: Precheck | null };
+
+interface Precheck {
+  mark_price?: string | null;
+  notional_usdt?: string;
+  required_margin_usdt?: string;
+  available_usdt?: string | null;
+  est_liq_price?: string | null;
+  current_liq_price?: string | null;
+  post_avg_price?: string;
+  post_qty?: string;
+  leverage?: number;
+  mmr_pct?: number;
+  can_open?: boolean | null;
+}
 type ServerMessage = Record<string, unknown>;
 
 const MSG_KEY = 'felix-ai:messages';
@@ -124,19 +170,218 @@ function SpeakerIcon({ on }: { on: boolean }) {
 export function AiAssistant() {
   const [open, setOpen] = useState(false);
   const [connected, setConnected] = useState(false);
+  const [account, setAccount] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
+  const [alerts, setAlerts] = useState<{ id: string; text: string; kind: string }[]>([]);
   const [input, setInput] = useState('');
   const wsRef = useRef<WebSocket | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const wsUrl = useMemo(() => aiAssistantConfig.wsUrl, []);
+  // 钱包里已连接的地址：demo 模式（后端不要求鉴权）下随消息一起发给 AI，
+  // 用于"查我的余额"这类无需 token 的只读查询。
+  const wallet = useSharedWallet();
+  // 下单签名域：优先环境变量，缺省时为空（live 下单会提示配置缺失）。
+  const tradeConfig = useMemo(() => loadTradeConfig(), []);
+
+  // ---------- 人类可读数字 ----------
+  const fmtMoney = (v: string | number | null | undefined, decimals = 2) => {
+    if (v == null || v === "") return "—";
+    const n = Number(String(v).replace(/,/g, ""));
+    if (!Number.isFinite(n)) return String(v);
+    return n.toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+  };
+
+  const fmtE18 = (v: string | number | null | undefined) => {
+    if (v == null || v === "") return "—";
+    const s = String(v);
+    if (s.length <= 18) return fmtMoney(s, 2);
+    const intPart = s.slice(0, s.length - 18) || "0";
+    const fracPart = s.slice(s.length - 18).padEnd(18, "0").slice(0, 2);
+    return `${Number(intPart).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}.${fracPart}`;
+  };
+
+  // 后端 action 名是技术内部名，对用户展示时映射成中文，避免泄漏实现细节。
+  const actionLabel = (action: string) => {
+    const labels: Record<string, string> = {
+      get_price: '实时价格',
+      get_account: '账户余额',
+      get_positions: '持仓明细',
+      get_liquidation_price: '强平价格',
+      get_funding_rate: '资金费率',
+      health_check: '账户体检',
+      place_order: '下单草稿',
+      cancel_order: '撤单草稿',
+    };
+    return labels[action] || action;
+  };
+
+  // 只读结果表格（取代 JSON 代码框）
+  const renderResultRows = (action: string, r: Record<string, unknown> | null) => {
+    if (!r || typeof r !== "object") return [["值", String(r)]];
+    if (action === "get_account") {
+      const name = String(r.unit || "USDT").split("_")[0] || "USDT";
+      return [
+        ["余额", fmtE18(r.balance as string | number) + " " + name],
+        ["可用", fmtE18(r.available as string | number) + " " + name],
+        ["订单占用", fmtE18(r.order_reserved as string | number)],
+        ["持仓占用", fmtE18(r.position_reserved as string | number)],
+        ["预留", fmtE18(r.reserved as string | number)],
+        ["已实现盈亏", fmtE18(r.realized_pnl as string | number)],
+      ];
+    }
+    if (action === "get_positions") {
+      return [["持仓数", String(r.count ?? 0)], ["标记价", fmtMoney(r.mark_price as string | number) + " USDT"]];
+    }
+    if (action === "get_liquidation_price") {
+      const rows = (r.positions as unknown[]) || [];
+      if (rows.length === 0) return [["状态", "当前无持仓"]];
+      return rows.map((row: any) => [
+        (row.side ?? "未知") + " 强平",
+        `${row.qty} @ ${fmtMoney(row.liquidation_price as string | number)}`,
+      ]);
+    }
+    if (action === "health_check") {
+      const rows = (r.positions as unknown[]) || [];
+      const acctOk = r.account_available_now !== false;
+      const out: [string, string][] = [
+        ["账户余额", acctOk ? fmtE18(r.balance as string | number) + " USDT" : "暂时不可用"],
+        ["账户可用", acctOk ? fmtE18(r.available as string | number) + " USDT" : "暂时不可用"],
+      ];
+      if (r.positions_available_now === false) {
+        out.push(["持仓数据", "暂时不可用，请稍后重试"]);
+        return out;
+      }
+      out.push(["持仓数", String(r.position_count ?? 0)]);
+      out.push(["总浮动盈亏", fmtMoney(r.total_unrealized_pnl as string | number) + " USDT"]);
+      for (const p of rows as any[]) {
+        const side = p.side === "long" ? "多仓" : p.side === "short" ? "空仓" : String(p.side ?? "未知");
+        const liq = p.liquidation_price != null ? fmtMoney(p.liquidation_price as string | number) : "—";
+        const dist = p.distance_to_liq_pct != null ? `（距强平 ${fmtMoney(p.distance_to_liq_pct as string | number)}%）` : "";
+        const upnl = p.unrealized_pnl != null ? fmtMoney(p.unrealized_pnl as string | number) : "—";
+        out.push([side, `${fmtMoney(p.qty as string | number, 4)} @ ${fmtMoney(p.avg_price as string | number)}`]);
+        out.push(["浮动盈亏", `${upnl} USDT`]);
+        out.push(["强平价", `${liq}${dist}${p.can_liquidate ? " ⚠️ 可被强平" : ""}`]);
+      }
+      return out;
+    }
+    return Object.entries(r)
+      .filter(([k]) => k !== "result")
+      .map(([k, v]) => [k, String(v)]);
+  };
+
+  // 订单/配置执行回执卡片
+  const renderReceiptRows = (r: Receipt) => {
+    const rows: [string, string][] = [];
+    if (r.botId) rows.push(['Bot', r.botId]);
+    if (r.base) rows.push(['合约', r.base]);
+    if (r.side) rows.push(['方向', r.side === 'buy' ? '买入' : '卖出']);
+    if (r.qty) rows.push(['数量', fmtMoney(r.qty, 4)]);
+    if (r.price) rows.push(['价格', fmtMoney(r.price, 2) + ' USDT']);
+    if (r.status) rows.push(['状态', r.status]);
+    if (r.orderId) rows.push(['订单号', r.orderId]);
+    if (r.clientOrderId) rows.push(['客户端单号', r.clientOrderId]);
+    if (r.txHash) rows.push(['交易哈希', r.txHash]);
+    if (r.mode) rows.push(['模式', r.mode === 'live' ? '链上实发' : '模拟']);
+    if (r.error) rows.push(['错误', r.error]);
+    return rows;
+  };
+
+  // 下单草稿表格
+  const renderDraftRows = (d: Draft) => {
+    const p = d.params as Record<string, unknown> | undefined;
+    if (!p) return [];
+    if (d.action === "place_order") {
+      const rows: [string, string][] = [
+        ["方向", p.side === "buy" ? "买入" : "卖出"],
+        ["币种", String(p.base ?? "")],
+        ["数量", fmtMoney(p.qty as string | number, 4)],
+        ["价格", fmtMoney(p.price as string | number, 2) + " USDT"],
+        ["账户", String(p.user ?? "")],
+      ];
+      const pre = d.precheck;
+      if (pre) {
+        const lev = pre.leverage ?? 10;
+        const mmr = pre.mmr_pct ?? 0.5;
+        rows.push(
+          ["名义价值", fmtMoney(pre.notional_usdt, 2) + " USDT"],
+          [`预估保证金（${lev}×）`, fmtMoney(pre.required_margin_usdt, 2) + " USDT"],
+        );
+        if (pre.post_qty != null || pre.post_avg_price != null) {
+          const postQty = pre.post_qty != null ? fmtMoney(pre.post_qty, 4) : "—";
+          const postAvg = pre.post_avg_price != null ? fmtMoney(pre.post_avg_price, 2) : "—";
+          rows.push(["下单后仓位", `${postQty} @ 均价 ${postAvg} USDT`]);
+        }
+        rows.push([
+          `预计强平价（${lev}×·MMR ${mmr}%）`,
+          pre.est_liq_price ? fmtMoney(pre.est_liq_price, 2) + " USDT" : "—",
+        ]);
+        const curLiq = pre.current_liq_price != null ? Number(pre.current_liq_price) : null;
+        const estLiq = pre.est_liq_price != null ? Number(pre.est_liq_price) : null;
+        if (curLiq != null && estLiq != null
+          && Number.isFinite(curLiq) && Number.isFinite(estLiq)
+          && Math.abs(curLiq - estLiq) >= 0.01) {
+          rows.push([
+            "强平变化",
+            `${fmtMoney(curLiq, 2)} → ${fmtMoney(estLiq, 2)} USDT`,
+          ]);
+        }
+        if (pre.available_usdt != null) {
+          rows.push(["账户可用", fmtMoney(pre.available_usdt, 2) + " USDT"]);
+        }
+        if (pre.can_open === false) {
+          rows.push(["保证金检查", "⚠️ 不足，下单前请追加资金"]);
+        }
+      }
+      return rows;
+    }
+    if (d.action === "update_bot_config") {
+      const rows: [string, string][] = [["Bot", String(p.bot_id ?? "")]];
+      const zh: Record<string, string> = {
+        enabled: '总开关',
+        buy_trigger_enabled: '买入触发开关',
+        buy_trigger_price: '买入触发价',
+        buy_trigger_direction: '买入方向',
+        buy_trigger_order_type: '买入订单类型',
+        buy_limit_price: '买入限价',
+        buy_order_qty: '买入数量',
+        sell_trigger_enabled: '卖出触发开关',
+        sell_trigger_price: '卖出触发价',
+        sell_trigger_direction: '卖出方向',
+        sell_trigger_order_type: '卖出订单类型',
+        sell_limit_price: '卖出限价',
+        sell_order_qty: '卖出数量',
+        min_order_qty: '最小订单数量',
+        max_order_qty: '最大订单数量',
+        min_order_price: '最小订单价格',
+        max_order_price: '最大订单价格',
+      };
+      const fmtVal = (k: string, v: unknown): string => {
+        if (k === 'enabled' || k.endsWith('_enabled')) return String(v).toLowerCase() === 'true' ? '开' : '关';
+        if (k.endsWith('_direction')) return v === 'ABOVE_OR_EQUAL' ? '高于等于' : '低于等于';
+        if (k.endsWith('_order_type')) return v === 'LIMIT' ? '限价' : '市价';
+        return String(v);
+      };
+      for (const [k, v] of Object.entries(p)) {
+        if (k === 'bot_id') continue;
+        rows.push([zh[k] ?? k, fmtVal(k, v)]);
+      }
+      return rows;
+    }
+    return Object.entries(p).map(([k, v]) => [k, String(v)]);
+  };
+
+  // 后端的写模式：dry_run 只生成草稿，live 才真正提交 /api/orders。
+  // 确认按钮据此决定是否要求先连接钱包。
+  const [writeMode, setWriteMode] = useState<'dry_run' | 'live'>('dry_run');
 
   // 让 WS 回调始终拿到最新 state（否则播报开关、草稿保存都会用首次渲染的旧值）
   const latest = useRef({ messages, drafts });
   const handlerRef = useRef<(msg: ServerMessage) => void>(() => undefined);
+  const lastAuthErrorRef = useRef<string | null>(null);
 
-  const { state: voiceState, speak, startListening, stopListening, toggleTTS } = useVoice({
+  const { state: voiceState, speak, enqueueSpeech, flushSpeech, startListening, stopListening, toggleTTS } = useVoice({
     lang: 'zh-CN',
     interim: true,
   });
@@ -145,18 +390,106 @@ export function AiAssistant() {
     latest.current = { messages, drafts };
   }, [messages, drafts]);
 
+  // 读一次后端 /healthz，确认写模式（dry_run / live）
+  useEffect(() => {
+    const base = wsUrl.replace(/^ws(s?):/i, 'http$1:').replace(/\/ws\/chat\/?$/, '');
+    let cancelled = false;
+    fetch(`${base}/healthz`, { headers: { Accept: 'application/json' } })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const body = (await res.json()) as { ai_write_mode?: string };
+        if (!cancelled && body.ai_write_mode === 'live') setWriteMode('live');
+      })
+      .catch(() => { /* 后端不可达时保持 dry_run，不影响对话 */ });
+    return () => { cancelled = true; };
+  }, [wsUrl]);
+
+  const commit = (next: ChatMessage[]) => {
+    saveToStorage(next, latest.current.drafts);
+    return next;
+  };
+
   const pushAssistant = (text: string) => {
-    setMessages((prev) => {
-      const next = [...prev, { id: nextId(), role: 'assistant', text } as ChatMessage];
-      saveToStorage(next, latest.current.drafts);
-      return next;
-    });
+    setMessages((prev) => commit([...prev, { id: nextId(), role: 'assistant', text } as ChatMessage]));
     if (voiceState.enabled) speak(text);
   };
 
+  // 流式增量：按服务端 id 复用同一条气泡，而不是每条 delta 新建气泡
+  const upsertStream = (serverId: string, chunk: string) => {
+    if (!chunk) return;
+    const key = `srv-${serverId}`;
+    setMessages((prev) => {
+      const idx = prev.findIndex((m) => m.id === key);
+      if (idx < 0) {
+        return commit([...prev, { id: key, role: 'assistant', text: chunk, streaming: true }]);
+      }
+      const current = prev[idx];
+      const next = [...prev];
+      next[idx] = {
+        ...current,
+        text: current.ack ? chunk : current.text + chunk,
+        ack: false,
+        streaming: true,
+      };
+      return commit(next);
+    });
+  };
+
+  const finishStream = (msg: ServerMessage) => {
+    const key = `srv-${String(msg.id ?? '')}`;
+    const finalSay = typeof msg.say === 'string' ? msg.say : '';
+    const action = typeof msg.action === 'string' ? msg.action : undefined;
+    setMessages((prev) => {
+      const idx = prev.findIndex((m) => m.id === key);
+      if (idx < 0) {
+        return commit([
+          ...prev,
+          { id: key, role: 'assistant', text: finalSay, streaming: false, action, result: msg.result },
+        ]);
+      }
+      const current = prev[idx];
+      const next = [...prev];
+      next[idx] = {
+        ...current,
+        // 本地已累积到的正文优先；模型没吐出东西时用服务端定稿兜底
+        text: current.text || finalSay,
+        ack: false,
+        streaming: false,
+        action: action ?? current.action,
+        result: msg.result ?? current.result,
+      };
+      return commit(next);
+    });
+    // 流式结束：念完整句子（不念逐字 delta，避免语音支离破碎）
+    if (finalSay) enqueueSpeech(finalSay);
+  };
+
   const handleServerMessage: (msg: ServerMessage) => void = (msg) => {
-    setBusy(false);
     const type = String(msg.type ?? '');
+    setBusy(false);
+
+    if (type === 'authed') {
+      setAccount(String(msg.address ?? '') || null);
+      return;
+    }
+    if (type === 'ack') {
+      const key = `srv-${String(msg.id ?? '')}`;
+      const text = String(msg.text ?? '');
+      setMessages((prev) => {
+        if (prev.some((m) => m.id === key)) return prev;
+        return commit([...prev, { id: key, role: 'assistant', text, ack: true, streaming: true }]);
+      });
+      enqueueSpeech(text);
+      return;
+    }
+    if (type === 'delta') {
+      upsertStream(String(msg.id ?? ''), String(msg.text ?? ''));
+      return;
+    }
+    if (type === 'done') {
+      finishStream(msg);
+      return;
+    }
     if (type === 'message' || type === 'notice') {
       pushAssistant(String(msg.text ?? ''));
       return;
@@ -166,11 +499,19 @@ export function AiAssistant() {
       return;
     }
     if (type === 'error') {
-      pushAssistant(`错误：${String(msg.error ?? 'unknown')}`);
+      const text = String(msg.error ?? 'unknown');
+      const code = String(msg.code ?? '');
+      // 鉴权失败会随重连反复出现，只在文案变化时提示一次
+      if (code.indexOf('auth') === 0) {
+        if (lastAuthErrorRef.current === text) return;
+        lastAuthErrorRef.current = text;
+        setAccount(null);
+      }
+      pushAssistant(`错误：${text}`);
       return;
     }
     if (type === 'draft' && msg.draft) {
-      const d = msg.draft as Draft;
+      const d = { ...(msg.draft as Draft), precheck: msg.precheck as Precheck | undefined };
       setDrafts((prev) => {
         const next = { ...prev, [d.id]: d };
         saveToStorage(latest.current.messages, next);
@@ -186,12 +527,45 @@ export function AiAssistant() {
         saveToStorage(latest.current.messages, next);
         return next;
       });
-      pushAssistant(type === 'executed' ? `草稿 #${d.id} 已执行（${d.status}）。` : `草稿 #${d.id} 已取消。`);
+      if (type === 'executed') {
+        const res = (msg as ServerMessage & { result?: Record<string, unknown> }).result ?? {};
+        const go = (res.result as Record<string, unknown>) ?? {};
+        const order = (res.order as Record<string, unknown>) ?? {};
+        const p = (d.params ?? {}) as Record<string, unknown>;
+        const receipt: Receipt = {
+          draftId: d.id,
+          action: d.action,
+          ok: res.ok !== false,
+          mode: res.mode as string | undefined,
+          status: (go.status as string) || d.status,
+          orderId: go.order_id as string | undefined,
+          clientOrderId: (go.client_order_id as string) || (order.client_order_id as string),
+          txHash: (go.tx_hash || go.txHash || go.transaction_hash) as string | undefined,
+          side: p.side as string | undefined,
+          qty: p.qty as string | undefined,
+          price: p.price as string | undefined,
+          base: p.base as string | undefined,
+          botId: p.bot_id as string | undefined,
+          error: res.error as string | undefined,
+        };
+        setMessages((prev) => commit([...prev, {
+          id: nextId(), role: 'assistant', text: '', receipt,
+        }]));
+        if (voiceState.enabled) {
+          speak(receipt.ok ? `草稿 ${d.id} 已提交` : `草稿 ${d.id} 提交失败`);
+        }
+      } else {
+        pushAssistant(`草稿 #${d.id} 已取消。`);
+      }
       return;
     }
     if (type === 'alert' && msg.alert) {
       const alert = msg.alert as { text?: string; kind?: string; value?: string };
-      pushAssistant(alert.text || `提醒：${alert.kind ?? ''} ${alert.value ?? ''}`.trim());
+      const text = (alert.text || `提醒：${alert.kind ?? ''} ${alert.value ?? ''}`.trim()).trim();
+      if (!text) return;
+      // 主动播报以"气泡"形式置顶展示，同时语音播报，避免混进普通对话流里被刷走。
+      setAlerts((prev) => [...prev.slice(-4), { id: nextId(), text, kind: String(alert.kind ?? 'info') }]);
+      enqueueSpeech(text);
       return;
     }
     pushAssistant(JSON.stringify(msg));
@@ -215,7 +589,12 @@ export function AiAssistant() {
     let attempts = 0;
 
     const connect = () => {
-      const ws = new WebSocket(wsUrl);
+      // 每次重连都重新取 token：用户可能在断线期间登录/登出了
+      const token = getCurrentToken();
+      const url = token
+        ? `${wsUrl}${wsUrl.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`
+        : wsUrl;
+      const ws = new WebSocket(url);
       wsRef.current = ws;
       ws.onopen = () => {
         attempts = 0;
@@ -242,6 +621,7 @@ export function AiAssistant() {
     connect();
     return () => {
       disposed = true;
+      flushSpeech();
       if (timer) window.clearTimeout(timer);
       const ws = wsRef.current;
       if (ws) {
@@ -276,16 +656,78 @@ export function AiAssistant() {
       saveToStorage(next, latest.current.drafts);
       return next;
     });
-    ws.send(JSON.stringify({ type: 'chat', text }));
+    ws.send(JSON.stringify({
+      type: 'chat',
+      text,
+      stream: true,
+      user: wallet.address ?? undefined,
+    }));
     setInput('');
     setBusy(true);
     // 兜底：若服务端完全没有回包，15s 后不再显示"处理中"
     window.setTimeout(() => setBusy(false), 15000);
   };
 
-  const control = (draftId: number, kind: 'confirm' | 'cancel') => {
+  /** live 模式下，下单草稿必须由钱包 EIP-712 签名后才提交（AI 永不持私钥）。 */
+  const signPlaceOrder = async (draft: Draft): Promise<Record<string, unknown> | null> => {
+    if (wallet.status !== 'connected' || !wallet.address) {
+      pushAssistant('请先连接钱包，再确认下单。');
+      return null;
+    }
+    if (!tradeConfig) {
+      pushAssistant('交易合约配置缺失，无法真实下单（缺少 DEX/代币地址）。');
+      return null;
+    }
+    try {
+      const p = draft.params as Record<string, unknown>;
+      const price = parseFixed8(String(p.price ?? ''));
+      const qty = parseFixed8(String(p.qty ?? ''));
+      const isLong = String(p.side ?? '').toLowerCase() === 'buy';
+      const nonce = randomNonce();
+      const expiry = orderExpiry();
+      const message = createOrderMessage(tradeConfig, wallet.address, isLong, price, qty, 'GTC', nonce, expiry);
+      pushAssistant('请在钱包中确认并签名这笔订单…');
+      const signature = await wallet.signTypedData(makeOrderTypedData(tradeConfig, message));
+      return {
+        signature,
+        nonce: message.nonce,
+        expiry: Number(message.expiry),
+        client_order_id: draft.idem_key || newOrderId(),
+        maker: message.maker,
+        taker: message.taker,
+        base_token: message.baseToken,
+        quote_token: message.quoteToken,
+        is_long: message.isLong,
+        price: message.price,
+        qty: message.qty,
+        fee_rate: message.feeRate,
+        tif: 'GTC',
+      };
+    } catch (e) {
+      pushAssistant(`签名失败：${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    }
+  };
+
+  const control = async (draftId: number, kind: 'confirm' | 'cancel') => {
     const ws = wsRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    // 草稿阶段完全不碰钱包；只有按下"确认"且后端为 live 模式时才要求确认。
+    // 只有下单类草稿需要钱包 EIP-712 签名；Bot 配置等只需用户确认闸门。
+    if (kind === 'confirm' && writeMode === 'live') {
+      const draft = drafts[draftId];
+      if (draft && draft.action === 'place_order') {
+        const signed = await signPlaceOrder(draft);
+        if (!signed) return;
+        ws.send(JSON.stringify({ type: 'confirm', draft_id: draftId, ...signed }));
+        setBusy(true);
+        return;
+      }
+      if (!getCurrentToken()) {
+        pushAssistant('请先连接钱包并登录，再确认执行这笔草稿。');
+        return;
+      }
+    }
     ws.send(JSON.stringify({ type: kind, draft_id: draftId }));
     setBusy(true);
   };
@@ -301,9 +743,12 @@ export function AiAssistant() {
   };
 
   const pending = Object.values(drafts).filter((d) => d.status === 'pending_confirm');
+  const streaming = messages.some((m) => m.streaming);
   const status = [
     connected ? '已连接' : '连接中…',
+    account ? `账户 ${account.slice(0, 6)}…${account.slice(-4)}` : '',
     busy ? '处理中…' : '',
+    streaming ? '正在生成…' : '',
     voiceState.listening ? '正在听…' : '',
     voiceState.speaking ? '播报中' : '',
     voiceState.error ? `语音：${voiceState.error}` : '',
@@ -329,6 +774,11 @@ export function AiAssistant() {
               <div className={styles.title}>AI 交易助理</div>
               <div className={styles.subtitle}>{status}</div>
             </div>
+            <div className={styles.alertStrip}>
+              {alerts.map((a) => (
+                <span key={a.id} className={styles.alert}>{a.text}</span>
+              ))}
+            </div>
             <button className={styles.close} onClick={() => setOpen(false)} aria-label="关闭">
               ×
             </button>
@@ -341,14 +791,67 @@ export function AiAssistant() {
                 className={[styles.bubble, m.role === 'user' ? styles.user : styles.assistant].join(' ')}
               >
                 {m.text}
+                {m.streaming && m.role === 'assistant' ? <span className={styles.caret}>▍</span> : null}
+                {m.receipt ? (
+                  <div className={[styles.receipt, m.receipt.ok ? styles.receiptOk : styles.receiptFail].join(' ')}>
+                    <div className={styles.receiptHead}>
+                      <span className={styles.receiptIcon} aria-hidden>{m.receipt.ok ? '✓' : '✕'}</span>
+                      <span className={styles.receiptTitle}>
+                        {m.receipt.action === 'place_order'
+                          ? '订单'
+                          : m.receipt.action === 'update_bot_config'
+                            ? 'Bot 配置'
+                            : m.receipt.action === 'cancel_order'
+                              ? '撤单'
+                              : '草稿'}
+                        {m.receipt.ok ? '已提交' : '提交失败'}
+                      </span>
+                      <span className={styles.receiptDraft}>#{m.receipt.draftId}</span>
+                    </div>
+                    <table className={styles.factsTable}>
+                      <tbody>
+                        {renderReceiptRows(m.receipt).map(([k, v], i) => (
+                          <tr key={i}>
+                            <td>{k}</td>
+                            <td>{v}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : null}
+                {m.result != null && m.action && m.action !== 'get_price' ? (
+                  <div className={styles.facts}>
+                    <div className={styles.draftTitle}>{actionLabel(m.action)}</div>
+                    <table className={styles.factsTable}>
+                      <tbody>
+                        {renderResultRows(m.action, m.result as Record<string, unknown>).map(([k, v], i) => (
+                          <tr key={i}>
+                            <td>{k}</td>
+                            <td>{v}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : null}
               </div>
             ))}
             {pending.map((d) => (
               <div key={d.id} className={styles.draft}>
                 <div className={styles.draftTitle}>
-                  草稿 #{d.id} · {d.action}
+                  草稿 #{d.id} · {d.action === 'place_order' ? '下单' : d.action === 'cancel_order' ? '撤单' : d.action === 'update_bot_config' ? 'Bot 配置' : d.action}
                 </div>
-                <pre className={styles.draftBody}>{JSON.stringify(d.params, null, 2)}</pre>
+                <table className={styles.factsTable}>
+                  <tbody>
+                    {renderDraftRows(d).map(([k, v], i) => (
+                      <tr key={i}>
+                        <td>{k}</td>
+                        <td>{v}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
                 <div className={styles.draftActions}>
                   <button className={styles.confirm} onClick={() => control(d.id, 'confirm')}>
                     确认执行

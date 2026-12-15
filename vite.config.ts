@@ -27,6 +27,16 @@ export default defineConfig({
         target: process.env.VITE_PROXY_TARGET ?? 'http://127.0.0.1:8081',
         changeOrigin: false,
       },
+      // AI 助理：REST /healthz + WS /ws/chat 走 Vite 同源代理，避免跨域 CORS。
+      '/healthz': {
+        target: 'http://127.0.0.1:8095',
+        changeOrigin: false,
+      },
+      '/ws/chat': {
+        target: 'ws://127.0.0.1:8095',
+        ws: true,
+        changeOrigin: false,
+      },
     },
   },
 });
