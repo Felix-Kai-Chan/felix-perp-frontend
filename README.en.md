@@ -13,12 +13,6 @@
 
 [中文版 Chinese →](./README.md)
 
-<!-- Video Demo Section Start -->
-[![FELIX PerpDEX Demo Video](https://img.youtube.com/vi/ZMvtbtCeyqs/maxresdefault.jpg)](https://youtu.be/ZMvtbtCeyqs)
-
-> 💡 **Note**: If the cover image above is not clickable, please click **[here to watch the high-definition demo on YouTube](https://youtu.be/ZMvtbtCeyqs)**.
-<!-- Video Demo Section End -->
-
 </div>
 
 > **About · FELIX PerpDEX**
@@ -43,6 +37,7 @@
 - [Trading data flow](#-trading-data-flow)
 - [Bots](#-bots)
 - [Frontend](#-frontend)
+- [AI Trading Assistant](#-ai-trading-assistantfelix-perp-ai)
 - [Testing](#-testing)
 - [Security & known notes](#-security--known-notes)
 
@@ -542,6 +537,21 @@ PRICE_SIGNER_PRIVATE_KEY=0x... ./scripts/run-keeper-1.sh
 - Trading: EIP-712 place/cancel; the DEX / base / quote addresses and chainId needed for signing are **auto-loaded from the backend `GET /api/trade/config`** (matches the verifier; override with `VITE_FELIX_*`); bilingual (zh/en).
 - **Multi-endpoint API failover**: configure `VITE_FELIX_API_BASE` / `_2` / `_3` for primary/fallback backends. HTTP requests automatically fail over to the next healthy endpoint on network error, timeout, or 5xx, and stay on the one that works; WS market data reconnects to the same active endpoint.
 - `npm run dev` / `npm run build` (`tsc --noEmit && vite build`).
+
+## 🤖 AI Trading Assistant (`felix-perp-ai`)
+
+Pure standard-library Python (zero third-party runtime dependencies). A sidecar consumer that does not intrude into matching / settlement / contract core; reads only via existing Go API.
+
+**Capabilities (conversational):**
+- Query: BTC mark price, my balance, positions, liquidation price, funding rate
+- **Account health check**: `体检一下` / "health check" / "my positions PnL and liquidation distance" — summarizes balance, available, total floating PnL, and per-position entry price / liquidation price / distance-to-liquidation percentage in one shot
+- Write operations (all produce a draft first; execute only after you confirm): place order / cancel order / Bot config (toggle, buy/sell trigger price, threshold bands, order type, limit price, qty)
+- **Multi-turn memory**: `buy half again` / `do it again` reuses the last intent
+- **Pre-trade check**: draft card carries notional value, estimated margin (10×), post-order merged average price and liquidation price, matching the engine `margin.LiquidationPrice` formula; warns and blocks when margin is insufficient
+- **Execution receipt card**: after confirm, structured card showing order id, client order id, status, mode (simulated / live on-chain), signature fields, failure reason
+- **Security**: AI holds no private key; `AI_WRITE_MODE=dry_run` (default, drafts only) / `live` (POST `/api/orders` only after frontend wallet EIP-712 signature); draft ownership check, idempotency key, audit log; digit whitelist narration — say less rather than wrong
+
+User guide: `docs/AI_ASSISTANT_GUIDE.md`
 
 ---
 

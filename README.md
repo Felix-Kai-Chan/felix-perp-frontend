@@ -15,12 +15,6 @@
 
 [英文版 English →](./README.en.md)
 
-<!-- 视频演示区块开始 -->
-[![FELIX PerpDEX 演示视频](https://img.youtube.com/vi/ZMvtbtCeyqs/maxresdefault.jpg)](https://youtu.be/ZMvtbtCeyqs)
-
-> 💡 **提示**：如果上方封面无法点击，请直接点击 **[这里跳转至 YouTube 观看高清演示](https://youtu.be/ZMvtbtCeyqs)**。
-<!-- 视频演示区块结束 -->
-
 </div>
 
 > **项目自述 · FELIX PerpDEX**
@@ -46,6 +40,7 @@
 - [交易数据流](#-交易数据流)
 - [Bot](#-bot)
 - [前端](#-前端)
+- [AI 交易助理](#-ai-交易助理felix-perp-ai)
 - [测试](#-测试)
 - [安全与已知事项](#-安全与已知事项)
 
@@ -539,12 +534,28 @@ PRICE_SIGNER_PRIVATE_KEY=0x... ./scripts/run-keeper-1.sh
 | `/bots` · `/bots/account` | Bot 管理 / Bot 账户驾驶舱（W/X/Y/Z） |
 | `/keepers` | 链上 Keeper Bot 盈利看板（清算/资金费，新增） |
 | `/insights` · `/download` · `/register` | AI 洞察 / 下载 / 注册 |
+| `/` 全局右下角（浮层） | AI 交易助理（对话、下单/撤单草稿、Bot 配置、账户体检；模式由 `AI_WRITE_MODE` 控制，使用手册 `docs/AI_ASSISTANT_GUIDE.md`） |
 
 - 钱包：EIP-1193（MetaMask）+ 全应用共享 `WalletProvider`。
   - **登出 / 切换账户**：切换账户通过 `wallet_requestPermissions` 强制唤起 MetaMask 选号；登出即断开并清空本地会话。登录 token 与签发钱包地址绑定，`apiClient` 只发送与当前钱包一致的 token，切换账户不会串号。
 - 交易：EIP-712 下单/撤单；**签名所需的 DEX / Base / Quote / chainId 自动从后端 `GET /api/trade/config` 读取**（与验签器一致，可用 `VITE_FELIX_*` 覆盖）；中英双语。
 - **多 API 端点自动切换**：通过 `VITE_FELIX_API_BASE` / `_2` / `_3` 配置主从后端。HTTP 请求遇到网络错误、超时或 5xx 时自动跳到下一个可用端点，成功后粘性沿用；WS 行情也会跟随当前活跃端点重连。
 - `npm run dev` / `npm run build`（`tsc --noEmit && vite build`）。
+
+## 🤖 AI 交易助理（`felix-perp-ai`）
+
+纯标准库 Python（零第三方运行时依赖），旁路消费者，不侵入撮合 / 结算 / 合约核心，只读调用现有 Go API。
+
+**能力（对话式）：**
+- 查询：BTC 实时价格、我的余额、持仓、强平价、资金费率
+- **账户体检**：`体检一下` / `账户总览` / `查一下我所有仓位的盈亏和强平距离`，一次汇总余额、可用、总浮盈、每仓均价 / 强平价 / 距强平百分比
+- 写操作（均先出草稿，点确认才执行）：下单 / 撤单 / Bot 配置（开关、买卖触发价、阈值区间、订单类型、限价、数量）
+- **多轮记忆**：`再买一半` / `再来一次` 会复用上一轮意图
+- **下单前预检**：草稿卡片附带名义价值、预估保证金（10×）、下单后合并均价与强平价，与引擎 `margin.LiquidationPrice` 口径一致；保证金不足时提示并拒绝下单
+- **执行回执卡片**：confirm 后结构化展示订单号、客户端单号、状态、模式（模拟 / 链上实发）、签名字段、失败原因
+- **安全**：AI 永不持私钥；`AI_WRITE_MODE=dry_run`（默认，只出草稿）/ `live`（需前端钱包 EIP-712 签名后 POST `/api/orders`）；草稿归属校验、幂等键、审计日志；数字白名单校验，宁可少说不可说错
+
+使用手册：`docs/AI_ASSISTANT_GUIDE.md`
 
 ---
 
