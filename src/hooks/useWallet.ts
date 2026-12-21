@@ -218,6 +218,18 @@ export function useWallet(): WalletState {
     if (!signer) {
       throw new Error('wallet not connected');
     }
+    // MetaMask 用“当前激活账户”签名，若与登录账户不一致会导致后端 maker mismatch。
+    // 签名前先校验激活账户，避免签完才被 Go 拒绝。
+    try {
+      const accounts = await provider.request({ method: 'eth_accounts' }) as string[];
+      const active = Array.isArray(accounts) ? accounts[0] : undefined;
+      if (active && active.toLowerCase() !== signer.toLowerCase()) {
+        throw new Error(`当前钱包激活账户 ${active} 与登录账户 ${signer} 不一致，请在钱包中切换到登录账户后重试。`);
+      }
+    } catch (e) {
+      if (e instanceof Error && e.message.includes('不一致')) throw e;
+      // eth_accounts 查询失败不阻断签名，交给后续流程
+    }
     const signature = await provider.request({
       method: 'eth_signTypedData_v4',
       params: [signer, JSON.stringify(payload)],
