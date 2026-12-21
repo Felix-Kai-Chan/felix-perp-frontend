@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { aiAssistantConfig } from '../../config/ai';
-import { loadTradeConfig } from '../../config/trade';
-import { createOrderMessage, makeOrderTypedData, newOrderId, orderExpiry, parseFixed8, randomNonce } from '../../services/eip712';
+import { loadTradeConfig, tradeConfigFromBackend, type TradeConfig } from '../../config/trade';
+import { fetchTradeConfig } from '../../services/tradeApi';
+import { createOrderMessage, makeCancelTypedData, makeOrderTypedData, newOrderId, orderExpiry, parseFixed8, randomNonce } from '../../services/eip712';
 import { getCurrentToken } from '../../services/authToken';
 import { useVoice } from './useVoice';
 import styles from './AiAssistant.module.css';
@@ -183,7 +184,19 @@ export function AiAssistant() {
   // 用于"查我的余额"这类无需 token 的只读查询。
   const wallet = useSharedWallet();
   // 下单签名域：优先环境变量，缺省时为空（live 下单会提示配置缺失）。
-  const tradeConfig = useMemo(() => loadTradeConfig(), []);
+  const envConfig = useMemo(() => loadTradeConfig(), []);
+  const [apiConfig, setApiConfig] = useState<TradeConfig | null>(null);
+  const [apiConfigLoading, setApiConfigLoading] = useState(!envConfig);
+  useEffect(() => {
+    if (envConfig) return;
+    let alive = true;
+    fetchTradeConfig()
+      .then((raw) => { if (alive) setApiConfig(tradeConfigFromBackend(raw)); })
+      .catch(() => { if (alive) setApiConfigLoading(false); })
+      .finally(() => { if (alive) setApiConfigLoading(false); });
+    return () => { alive = false; };
+  }, [envConfig]);
+  const tradeConfig = envConfig ?? apiConfig;
 
   // ---------- 人类可读数字 ----------
   const fmtMoney = (v: string | number | null | undefined, decimals = 2) => {
@@ -375,6 +388,8 @@ export function AiAssistant() {
   // 后端的写模式：dry_run 只生成草稿，live 才真正提交 /api/orders。
   // 确认按钮据此决定是否要求先连接钱包。
   const [writeMode, setWriteMode] = useState<'dry_run' | 'live'>('dry_run');
+  // 后端是否要求登录：Bot 配置等非下单草稿只有在此为 true 时才需要 token。
+  const [authRequired, setAuthRequired] = useState(false);
 
   // 让 WS 回调始终拿到最新 state（否则播报开关、草稿保存都会用首次渲染的旧值）
   const latest = useRef({ messages, drafts });
@@ -397,8 +412,10 @@ export function AiAssistant() {
     fetch(`${base}/healthz`, { headers: { Accept: 'application/json' } })
       .then(async (res) => {
         if (!res.ok) return;
-        const body = (await res.json()) as { ai_write_mode?: string };
-        if (!cancelled && body.ai_write_mode === 'live') setWriteMode('live');
+        const body = (await res.json()) as { ai_write_mode?: string; auth_required?: boolean };
+        if (cancelled) return;
+        if (body.ai_write_mode === 'live') setWriteMode('live');
+        setAuthRequired(Boolean(body.auth_required));
       })
       .catch(() => { /* 后端不可达时保持 dry_run，不影响对话 */ });
     return () => { cancelled = true; };
@@ -675,8 +692,11 @@ export function AiAssistant() {
       return null;
     }
     if (!tradeConfig) {
-      pushAssistant('交易合约配置缺失，无法真实下单（缺少 DEX/代币地址）。');
-      return null;
+      if (!tradeConfig && !apiConfigLoading) {
+        pushAssistant('交易合约配置缺失，无法真实下单（缺少 DEX/代币地址）。');
+        return null;
+      }
+      if (!tradeConfig) return null;
     }
     try {
       const p = draft.params as Record<string, unknown>;
@@ -698,10 +718,46 @@ export function AiAssistant() {
         base_token: message.baseToken,
         quote_token: message.quoteToken,
         is_long: message.isLong,
+        symbol: 'BTC-PERP',
         price: message.price,
         qty: message.qty,
         fee_rate: message.feeRate,
         tif: 'GTC',
+      };
+    } catch (e) {
+      pushAssistant(`签名失败：${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    }
+  };
+
+  /** live 模式下，撤单草稿也需钱包 EIP-712 签名（CancelOrder 载荷）。 */
+  const signCancelOrder = async (draft: Draft): Promise<Record<string, unknown> | null> => {
+    if (wallet.status !== 'connected' || !wallet.address) {
+      pushAssistant('请先连接钱包，再确认撤单。');
+      return null;
+    }
+    if (!tradeConfig && !apiConfigLoading) {
+      pushAssistant('交易合约配置缺失，无法撤单（缺少 DEX/代币地址）。');
+      return null;
+    }
+    if (!tradeConfig) return null;
+    try {
+      const p = draft.params as Record<string, unknown>;
+      const orderId = String(p.order_id ?? '').trim();
+      if (!orderId) {
+        pushAssistant('撤单缺少订单号。');
+        return null;
+      }
+      const nonce = randomNonce();
+      const expiry = orderExpiry();
+      pushAssistant('请在钱包中确认并签名撤单…');
+      const signature = await wallet.signTypedData(makeCancelTypedData(tradeConfig, wallet.address, orderId, nonce, String(expiry)));
+      return {
+        signature,
+        order_id: orderId,
+        maker: wallet.address,
+        nonce,
+        expiry: Number(expiry),
       };
     } catch (e) {
       pushAssistant(`签名失败：${e instanceof Error ? e.message : String(e)}`);
@@ -716,6 +772,7 @@ export function AiAssistant() {
     // 只有下单类草稿需要钱包 EIP-712 签名；Bot 配置等只需用户确认闸门。
     if (kind === 'confirm' && writeMode === 'live') {
       const draft = drafts[draftId];
+      // 只有下单需要钱包 EIP-712 签名；Bot 配置等只需确认闸门。
       if (draft && draft.action === 'place_order') {
         const signed = await signPlaceOrder(draft);
         if (!signed) return;
@@ -723,7 +780,16 @@ export function AiAssistant() {
         setBusy(true);
         return;
       }
-      if (!getCurrentToken()) {
+      if (draft && draft.action === 'cancel_order') {
+        const signed = await signCancelOrder(draft);
+        if (!signed) return;
+        ws.send(JSON.stringify({ type: 'confirm', draft_id: draftId, ...signed }));
+        setBusy(true);
+        return;
+      }
+      // 非下单草稿：仅当后端要求登录（auth_required=true）时才需要 token；
+      // 否则直接进确认闸门，避免鉴权关闭时被"请先连接钱包"永久卡住。
+      if (authRequired && !getCurrentToken()) {
         pushAssistant('请先连接钱包并登录，再确认执行这笔草稿。');
         return;
       }

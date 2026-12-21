@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useEffect, useState } from 'react';
 
 import { Badge } from '../../components/common/Badge';
 import { Button } from '../../components/common/Button';
@@ -11,7 +11,8 @@ import { useCancelOrder, useFills, useMargin, useOrders } from '../../hooks/useT
 import { useAccount, useDeposits, useLedger } from '../../hooks/usePortfolio';
 import { useDeposit } from '../../hooks/useDeposit';
 import { formatFixed8 } from '../../services/units';
-import { CHAIN_ID, loadTradeConfig } from '../../config/trade';
+import { CHAIN_ID, loadTradeConfig, tradeConfigFromBackend, type TradeConfig } from '../../config/trade';
+import { fetchTradeConfig } from '../../services/tradeApi';
 import { makeCancelTypedData, orderExpiry, randomNonce } from '../../services/eip712';
 import styles from './portfolio.module.css';
 
@@ -92,7 +93,16 @@ function DepositCard({ wallet, account }: { wallet: ReturnType<typeof useWallet>
 export default function PortfolioPage() {
   const { t } = useI18n();
   const wallet = useWallet();
-  const config = useMemo(() => loadTradeConfig(), []);
+  const envConfig = useMemo(() => loadTradeConfig(), []);
+  const [apiConfig, setApiConfig] = useState<TradeConfig | null>(null);
+  useEffect(() => {
+    if (envConfig) return;
+    let alive = true;
+    fetchTradeConfig()
+      .then((raw) => { if (alive) setApiConfig(tradeConfigFromBackend(raw)); })
+    return () => { alive = false; };
+  }, [envConfig]);
+  const config = envConfig ?? apiConfig;
   const account = useAccount(wallet.address);
   const ledger = useLedger(wallet.address);
   const deposits = useDeposits(wallet.address);
