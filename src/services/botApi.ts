@@ -32,6 +32,33 @@ export async function updateBotConfig(botId: string, patch: BotConfigPatch): Pro
   return res.json();
 }
 
+// ---------- Bot 进程启停与运行状态（真正拉起/结束子进程） ----------
+
+export interface BotRuntimeStatus {
+  bot_id: string;
+  running: boolean;
+  pid?: number;
+  started_at?: string;
+  mode?: string;
+  logs?: string[];
+  last_error?: string;
+}
+
+export async function getBotStatus(botId: string): Promise<BotRuntimeStatus> {
+  const res = await request(`/api/bots/${encodeURIComponent(botId)}/status`);
+  return (await res.json()) as BotRuntimeStatus;
+}
+
+export async function startBot(botId: string): Promise<BotRuntimeStatus> {
+  const res = await request(`/api/bots/${encodeURIComponent(botId)}/start`, { method: 'POST' });
+  return (await res.json()) as BotRuntimeStatus;
+}
+
+export async function stopBot(botId: string): Promise<BotRuntimeStatus> {
+  const res = await request(`/api/bots/${encodeURIComponent(botId)}/stop`, { method: 'POST' });
+  return (await res.json()) as BotRuntimeStatus;
+}
+
 // ---------- Bot 历史订单与成交（查询，只读） ----------
 
 /** 与后端 GET /api/orders 返回的 OrderView 保持一致（价格/数量为字符串）。 */

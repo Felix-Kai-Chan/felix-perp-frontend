@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { BOT_IDS, BOT_IDENTITIES, BOT_ROLES, KEEPER_BOT_IDS, KEEPER_BOT_IDENTITIES, type BotConfig, type BotId } from '../../config/bots';
-import { listBotConfigs, updateBotConfig } from '../../services/botApi';
+import { getBotStatus, listBotConfigs, startBot, stopBot, type BotRuntimeStatus } from '../../services/botApi';
 import { Card } from '../../components/common/Card';
 import { PageHeader } from '../../components/common/PageHeader';
 import { useI18n } from '../../i18n';
@@ -24,8 +24,18 @@ function triggerSummary(cfg: BotConfig | undefined): string {
 export default function BotsPage() {
   const { t, lang } = useI18n();
   const [configs, setConfigs] = useState<Record<string, BotConfig>>({});
+  const [runtime, setRuntime] = useState<Record<string, BotRuntimeStatus>>({});
   const [error, setError] = useState<string>('');
   const [busy, setBusy] = useState<string>('');
+
+  const refreshStatuses = useCallback(async () => {
+    const results = await Promise.all(BOT_IDS.map((b) => getBotStatus(b).catch(() => null)));
+    const map: Record<string, BotRuntimeStatus> = {};
+    for (const st of results) {
+      if (st) map[st.bot_id] = st;
+    }
+    setRuntime(map);
+  }, []);
 
   const refresh = useCallback(async () => {
     try {
@@ -37,25 +47,39 @@ export default function BotsPage() {
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
-  }, []);
+    await refreshStatuses();
+  }, [refreshStatuses]);
 
   useEffect(() => {
     refresh();
-  }, [refresh]);
+    const timer = setInterval(() => {
+      refreshStatuses();
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [refresh, refreshStatuses]);
 
-  const toggle = useCallback(
+  const control = useCallback(
     async (bot: BotId, next: boolean) => {
       try {
         setBusy(bot);
-        const updated = await updateBotConfig(bot, { enabled: next });
-        setConfigs((prev) => ({ ...prev, [bot]: updated }));
+        setError('');
+        if (next) {
+          await startBot(bot);
+        } else {
+          await stopBot(bot);
+        }
+        const list = await listBotConfigs();
+        const map: Record<string, BotConfig> = {};
+        for (const c of list) map[c.bot_id] = c;
+        setConfigs(map);
+        await refreshStatuses();
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
       } finally {
         setBusy('');
       }
     },
-    [],
+    [refreshStatuses],
   );
 
   return (
@@ -73,6 +97,7 @@ export default function BotsPage() {
           const identity = BOT_IDENTITIES[bot];
           const cfg = configs[bot];
           const enabled = cfg?.enabled ?? false;
+          const running = runtime[bot]?.running ?? false;
           return (
             <Card key={bot} className={styles.botCard}>
               <div className={styles.botHeader}>
@@ -80,7 +105,7 @@ export default function BotsPage() {
                   <span className={styles.botName}>{identity.name}</span>
                   <span className={styles.botSymbol}>{identity.symbol}</span>
                 </div>
-                <span className={styles.statusChip}>{enabled ? t('bots.statusLive') : t('bots.statusIdle')}</span>
+                <span className={styles.statusChip}>{running ? t('bots.statusLive') : t('bots.statusIdle')}</span>
               </div>
               <p className={styles.botRole}>{roleSummary(bot, lang)}</p>
               <dl className={styles.botMeta}>
@@ -95,25 +120,32 @@ export default function BotsPage() {
                   </dd>
                 </div>
                 <div className={styles.metaRow}>
-                  <dt>启用状态</dt>
+                  <dt>运行状态</dt>
                   <dd>
                     <button
                       type="button"
                       disabled={busy === bot}
-                      onClick={() => toggle(bot, !enabled)}
+                      onClick={() => control(bot, !running)}
                       style={{
                         cursor: 'pointer',
                         border: '1px solid rgba(255,255,255,0.2)',
                         borderRadius: 999,
                         padding: '4px 14px',
-                        background: enabled ? '#16a34a' : 'transparent',
-                        color: enabled ? '#fff' : 'inherit',
+                        background: running ? '#16a34a' : 'transparent',
+                        color: running ? '#fff' : 'inherit',
                         fontWeight: 600,
                       }}
                     >
-                      {enabled ? t('bots.statusLive') : t('bots.statusIdle')}
+                      {running ? '停止进程' : '启动进程'}
                     </button>
+                    {running && runtime[bot]?.pid ? (
+                      <span style={{ marginLeft: 8, opacity: 0.7 }}>PID {runtime[bot]?.pid}</span>
+                    ) : null}
                   </dd>
+                </div>
+                <div className={styles.metaRow}>
+                  <dt>配置启用</dt>
+                  <dd>{enabled ? '开' : '关'}</dd>
                 </div>
               </dl>
               <div className={styles.botActions}>
