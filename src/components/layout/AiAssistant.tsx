@@ -51,6 +51,9 @@ interface Precheck {
   leverage?: number;
   mmr_pct?: number;
   can_open?: boolean | null;
+  price_in_range?: boolean;
+  price_min_usdt?: string;
+  price_max_usdt?: string;
 }
 type ServerMessage = Record<string, unknown>;
 
@@ -345,6 +348,11 @@ export function AiAssistant() {
         }
         if (pre.can_open === false) {
           rows.push(["保证金检查", "⚠️ 不足，下单前请追加资金"]);
+        }
+        if (pre.price_in_range === false) {
+          const lo = pre.price_min_usdt ?? "100";
+          const hi = pre.price_max_usdt ?? "150000";
+          rows.push(["价格区间检查", `⚠️ 超出允许区间（${lo} ~ ${hi} USDT），请确认数量和价格是否填反`]);
         }
       }
       return rows;
